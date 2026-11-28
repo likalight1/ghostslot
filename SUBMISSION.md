@@ -41,7 +41,7 @@ If using the instant fallback, say “This payment is simulated” instead; neve
 
 **1:10–1:35 — Show the result**
 
-Return to the business dashboard: S$80 payment secured. Mark the service completed and show S$80 in completed replacement value. A refund reverses its contribution to the completed recovery total.
+Return to the business dashboard: S$80 payment secured. Mark the service completed and show S$80 in completed replacement value. Refunds are available before service completion and keep that booking out of recovered totals.
 
 “The business can see the replacement payment and what was completed. These figures are before processing costs; we take no booking commission.”
 
