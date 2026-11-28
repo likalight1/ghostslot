@@ -1,5 +1,6 @@
 import { sqliteTable, text, integer, uniqueIndex } from 'drizzle-orm/sqlite-core';
 export const demos = sqliteTable('demos', { id: text('id').primaryKey(), created: integer('created').notNull() });
+export const publicCache = sqliteTable('public_cache',{key:text('key').primaryKey(),payload:text('payload').notNull(),expires:integer('expires').notNull()});
 export const slots = sqliteTable('slots', {
  id: text('id').primaryKey(), demo: text('demo').notNull(), business: text('business').notNull(),
  service: text('service').notNull(), category: text('category').notNull(), area: text('area').notNull(),

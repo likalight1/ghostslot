@@ -2,13 +2,19 @@
 
 **Give an empty slot a second chance.**
 
-A hackathon prototype for recovering revenue from cancelled service appointments. Businesses release an opening; flexible customers find it by service, neighborhood, availability and budget, then secure it with payment. The demo covers hair, nails, massage and fitness in Singapore.
+A hackathon prototype for recovering revenue from cancelled service appointments. **Businesses are the proposed paying customers; consumer discovery supplies replacement demand.** The site includes real public booking discovery and a separate partner recovery simulation covering hair, nails, massage and fitness in Singapore.
 
 The proposed business model is a 10% success fee on completed replacement bookings. Thirteen S$80 completed bookings would generate S$104 in gross fees before payment processing costs. This is a hypothesis, not evidence of paying customers.
 
 ## Try the flow
 
-Start with a search such as **Massage in Orchard tomorrow after 6pm under $100**. The prototype interprets supported service names, areas, dates, time bounds and budgets using deterministic rules, then displays editable filters. It is not an LLM or an unrestricted web search engine.
+The homepage searches real public Bookwhen schedules for [Happy Cycle](https://bookwhen.com/happycycle) and [Muckypups](https://bookwhen.com/muckypups-kids). Try **Cycling lessons under $100** or **Baby activities in Orchard**. Service, neighborhood, date, time and budget filters are editable. Query interpretation uses deterministic rules, not an LLM or unrestricted web search.
+
+The server checks up to eight upcoming event pages per source, within 31 days, from the first published schedule page. It requires both published InStock status and usable ticket availability; a timetable alone is insufficient. Searches share a two-minute cache, and **Check & continue** rechecks the event with a maximum 15-second cache. Source failures and stale data are explicit. Prices may depend on trials, ages or packages; missing prices remain unknown. Final availability and eligibility are determined by the provider.
+
+These businesses are **not GhostSlot partners**. Real bookings and payments stay on Bookwhen. Public openings are not necessarily cancellations, and external bookings do not generate GhostSlot fees or recovery metrics. No generated photos are used to represent these real businesses.
+
+Choose **Marketplace demo** for fictional partner inventory. There, try **Massage in Orchard tomorrow after 6pm under $100**.
 
 Open **Our sources** to import the supplied JSON booking feed. This validates and stores four more openings, deduplicates repeat imports and protects held/booked inventory. Imported availability becomes stale after 15 minutes and must be refreshed to book. It does not reserve inventory in an external scheduling system.
 
@@ -24,7 +30,7 @@ For the merchant recovery flow:
 6. Alternatively, refund an upcoming paid booking. Refunded bookings earn no fee.
 7. Inspect **Stripe integration** for configuration status and the event trail.
 
-Businesses and requests are fictional. Each browser receives an isolated demo workspace. Role switching demonstrates the flow; it is not merchant authentication. No WhatsApp, SMS or email notifications are sent.
+Businesses and requests in the partner recovery simulation are fictional. Each browser receives an isolated demo workspace. Role switching demonstrates the flow; it is not merchant authentication. No WhatsApp, SMS or email notifications are sent.
 
 ## Run locally
 
@@ -36,6 +42,7 @@ npm run build
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_kind_sheva_callister.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_public_squadron_sinister.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_previous_senator_kelly.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_nosy_lorna_dane.sql
 npm run dev -- --port 5173
 ```
 
@@ -43,6 +50,7 @@ Open http://localhost:5173. Apply each SQL migration once, in order, to a fresh 
 
 ```sh
 node scripts/test-server.mjs
+node scripts/test-live.mjs
 npx tsc --noEmit
 ```
 
@@ -77,6 +85,8 @@ Before real-money launch, add merchant authentication, merchant-specific Connect
 ## Source map
 
 - app/page.tsx — merchant/customer flow and dashboards.
+- components/live-search.tsx and app/live.css — real public search, evidence and provider handoff.
+- lib/live.ts and app/api/live-search/route.ts — bounded public-source adapters, availability validation and D1 cache.
 - components/search-experience.tsx and app/search.css — search homepage, results, opening details and feed import.
 - lib/search.ts — transparent query interpretation, filters and sample feed.
 - public/images/ and IMAGE-PROMPTS.md — generated fictional business photos and prompts.

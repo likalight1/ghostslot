@@ -4,48 +4,43 @@
 GhostSlot
 
 ## Description
-GhostSlot is a search engine for last-minute service openings. Ask for “a massage in Orchard tomorrow after 6pm under $100,” compare matching appointments from partner businesses and imported sample booking feeds, then secure one with payment. Businesses recover revenue from otherwise empty hours. Our Singapore prototype covers hair, beauty, massage and fitness, with a proposed 10% fee on completed replacement bookings: 13 bookings at S$80 would earn our first S$104 before processing costs. The demo includes search, feed import, booking, refunds and revenue tracking. Stripe Checkout, webhooks and optional Connect routing are implemented; genuine Stripe testing awaits credentials. Carousell is not connected.
+GhostSlot helps appointment-based businesses turn cancelled slots into replacement bookings. Flexible customers search by service, location, time and budget. Our working prototype reads public availability from two Singapore businesses and rechecks an opening before linking to the provider's booking page. A separate, clearly labelled partner demo shows releasing a cancellation, matching a customer, payment simulation, refunds and recovered-revenue tracking. Businesses are the proposed paying customers: a 10% success fee on 13 completed S$80 replacement bookings would earn our first S$104 before processing costs. Stripe Checkout, signed webhooks and optional Connect routing are implemented; genuine Stripe testing awaits credentials. Publicly indexed businesses are not partners, and public openings are not verified cancellations.
 
 ## Submission links
-Use the verified deployed demo and GitHub links delivered with this project. The event also requires a video URL: record the walkthrough below, upload to YouTube as public or unlisted, and test it signed out. A local file path is not a video URL.
+- Demo: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site
+- GitHub: https://github.com/likalight1/ghostslot
+- Video URL: still required. Upload a walkthrough to YouTube as public or unlisted and test it signed out. A local video is not a submission URL.
 
 ## Two-minute presentation
 
-**0:00–0:15 — Problem**
+**0:00–0:15 — The business problem**
 
-“At 6 pm, this appointment is worth S$80. After 6 pm, an empty chair is worth zero. GhostSlot helps service businesses recover that disappearing revenue.”
+“When an appointment goes empty, that hour cannot be sold tomorrow. GhostSlot helps service businesses find a replacement customer before the slot expires.”
 
-**0:15–0:35 — Search**
+**0:15–0:40 — Real discovery**
 
-Show the search homepage. Click “An evening massage.”
+Click Cycling lessons under $100, select an available result and use Check & continue. Show the public provider page without making a booking.
 
-“Tell GhostSlot what you want, where and when you're free, and what you can spend. It turns that into editable filters and finds openings across participating businesses.”
+“This is real public availability, fetched from Bookwhen and checked again before handoff. These two indexed businesses are not partners. This proves discovery; it doesn't prove these openings were cancellations.”
 
-**0:35–0:55 — Consolidate sources**
+**0:40–1:20 — The paying product**
 
-Open Our sources, import the sample feed, close the panel. A second massage opening appears.
+Return to GhostSlot and select For businesses. Release the sample cancellation, preview matching customers, simulate payment, mark the appointment completed and show Recovered revenue.
 
-“Partner openings and a booking feed now appear in one search. This is a real import of sample data. Carousell is a planned source, not a connected integration.”
+“Here is the business workflow, using sample partner inventory and clearly labelled payment simulation. A business releases a cancellation, we find a matching customer, and completion updates the recovery ledger. We have implemented Stripe Checkout, signed webhooks and optional Connect fee routing; account testing is still pending.”
 
-**0:55–1:20 — Book and recover**
+**1:20–1:45 — First S$100**
 
-Open the S$85 imported massage, continue to booking and simulate payment. Explicitly say “This is payment simulation.” If Stripe credentials have been configured and tested, demonstrate hosted test Checkout instead. In Business view, complete the appointment, then open Recovered revenue.
+“Our proposed price is 10% of completed replacement bookings. Thirteen S$80 bookings would earn S$104 in gross fees before processing costs. We would recruit five businesses in one neighborhood and start with their opted-in flexible customers.”
 
-“Payment secures the opening. The backend prevents two customers claiming it. Once completed, that's S$85 recovered and S$8.50 in proposed fees. Upcoming appointments and refunds are tracked separately.”
+**1:45–2:00 — What we must prove**
 
-**1:20–1:40 — Earn the first S$100**
-
-“We plan to recruit five appointment-based businesses in one Singapore neighborhood and invite their opted-in flexible customers. Thirteen completed S$80 bookings would generate S$104 in gross fees. Businesses pay when a replacement booking is completed.”
-
-**1:40–2:00 — Bigger ambition**
-
-“This begins with hair, beauty, wellness and fitness. The bigger hypothesis is a shared pool of flexible demand for perishable appointment capacity. Our pilot will test whether that pool fills more openings than each business's own waitlist. GhostSlot gives an empty slot a second chance.”
+“The pilot must show that we fill slots that would otherwise stay empty, beyond what the business's existing waitlist achieves. If we can do that repeatedly, businesses have a concrete reason to pay.”
 
 ## Before submitting
-
-- Open demo and repository links signed out.
-- Reset before recording; keep simulation labels visible without credentials.
-- Ensure the video opens without permission requests.
-- Before showing genuine Stripe Checkout, test a payment and refund.
-- Do not describe sample businesses or simulated bookings as real traction.
-
+- Open the demo and repository signed out.
+- Check current availability shortly before presenting; inventory can change.
+- Keep payment simulation labels visible until real Stripe testing is complete.
+- Keep real discovery and fictional partner recovery distinct.
+- Do not call sample bookings traction or public businesses partners.
+- Upload and verify the required video URL.
