@@ -1,0 +1,18 @@
+import { sqliteTable, text, integer, uniqueIndex } from 'drizzle-orm/sqlite-core';
+export const demos = sqliteTable('demos', { id: text('id').primaryKey(), created: integer('created').notNull() });
+export const slots = sqliteTable('slots', {
+ id: text('id').primaryKey(), demo: text('demo').notNull(), business: text('business').notNull(),
+ service: text('service').notNull(), category: text('category').notNull(), area: text('area').notNull(),
+ date: text('date').notNull(), time: text('time').notNull(), duration: integer('duration').notNull(),
+ price: integer('price').notNull(), original: integer('original').notNull(), status: text('status').notNull(),
+ customer: text('customer'), hold: text('hold'), holdUntil: integer('hold_until'), checkout: text('checkout'),
+ payment: text('payment'), mode: text('mode'), refund: text('refund'), connected: integer('connected').notNull().default(0),
+ source: text('source').notNull().default('partner'), sourceKey: text('source_key'), checkedAt: integer('checked_at'),
+}, table => [uniqueIndex('slot_source_identity').on(table.demo,table.source,table.sourceKey)]);
+export const requests = sqliteTable('requests', {
+ id: text('id').primaryKey(), demo: text('demo').notNull(), name: text('name').notNull(), category: text('category').notNull(),
+ area: text('area').notNull(), date: text('date').notNull(), start: text('start').notNull(), end: text('end').notNull(), budget: integer('budget').notNull(),
+});
+export const events = sqliteTable('events', {
+ id: text('id').primaryKey(), demo: text('demo').notNull(), slot: text('slot'), label: text('label').notNull(), at: integer('at').notNull(),
+});

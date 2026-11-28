@@ -1,0 +1,17 @@
+export type Slot = {id:string;demo:string;business:string;service:string;category:string;area:string;date:string;time:string;duration:number;price:number;original:number;status:string;customer:string|null;hold:string|null;hold_until:number|null;checkout:string|null;payment:string|null;mode:string|null;refund:string|null;connected:number;source:string;source_key:string|null;checked_at:number|null};
+export type Want = {id:string;demo:string;name:string;category:string;area:string;date:string;start:string;end:string;budget:number};
+export const categories = ['Hair','Nails','Massage','Fitness'];
+export const areas = ['Tanjong Pagar','Bugis','Orchard'];
+export const amount=(cents:number)=>'S$'+new Intl.NumberFormat('en-SG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
+export const fee=(cents:number)=>Math.round(cents/10);
+export const minutes=(t:string)=>{const [h,m]=t.split(':').map(Number);return h*60+m;};
+export function matches(slot:Slot,want:Want){return slot.category===want.category&&slot.area===want.area&&slot.date===want.date&&slot.price<=want.budget&&minutes(slot.time)>=minutes(want.start)&&minutes(slot.time)+slot.duration<=minutes(want.end);}
+export function tomorrow(){return new Date(Date.now()+32*3600000).toISOString().slice(0,10);}
+export function dateLabel(date:string){return new Intl.DateTimeFormat('en-SG',{weekday:'short',day:'numeric',month:'short',timeZone:'Asia/Singapore'}).format(new Date(date+'T12:00:00+08:00'));}
+export const sampleSlots=[
+ {business:'Sunday Studio',service:'Classic gel manicure',category:'Nails',area:'Tanjong Pagar',time:'18:00',duration:60,price:8000},
+ {business:'Common Ground',service:'Haircut & finish',category:'Hair',area:'Tanjong Pagar',time:'17:30',duration:45,price:6000},
+ {business:'Still House',service:'Relaxation massage',category:'Massage',area:'Orchard',time:'19:00',duration:60,price:10000},
+ {business:'Form Club',service:'Reformer class · one place',category:'Fitness',area:'Bugis',time:'18:30',duration:50,price:4500},
+];
+export function summary(slots:Slot[]){const done=slots.filter(x=>x.status==='completed');return {recovered:done.reduce((a,x)=>a+x.price,0),fees:done.reduce((a,x)=>a+fee(x.price),0),completed:done.length,upcoming:slots.filter(x=>x.status==='paid').reduce((a,x)=>a+x.price,0),atRisk:slots.filter(x=>['cancelled','released','holding'].includes(x.status)).reduce((a,x)=>a+x.price,0)};}

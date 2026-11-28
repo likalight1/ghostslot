@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `slot_source_identity` ON `slots` (`demo`,`source`,`source_key`);

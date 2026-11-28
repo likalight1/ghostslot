@@ -1,0 +1,95 @@
+# GhostSlot
+
+**Give an empty slot a second chance.**
+
+A hackathon prototype for recovering revenue from cancelled service appointments. Businesses release an opening; flexible customers find it by service, neighborhood, availability and budget, then secure it with payment. The demo covers hair, nails, massage and fitness in Singapore.
+
+The proposed business model is a 10% success fee on completed replacement bookings. Thirteen S$80 completed bookings would generate S$104 in gross fees before payment processing costs. This is a hypothesis, not evidence of paying customers.
+
+## Try the flow
+
+Start with a search such as **Massage in Orchard tomorrow after 6pm under $100**. The prototype interprets supported service names, areas, dates, time bounds and budgets using deterministic rules, then displays editable filters. It is not an LLM or an unrestricted web search engine.
+
+Open **Our sources** to import the supplied JSON booking feed. This validates and stores four more openings, deduplicates repeat imports and protects held/booked inventory. Imported availability becomes stale after 15 minutes and must be refreshed to book. It does not reserve inventory in an external scheduling system.
+
+Carousell is visibly **not connected**. No official public search API was verified. [CarouBiz's terms](https://support.carousell.com/hc/en-us/articles/360023894734-CarouBiz-Terms-Conditions) restrict automated scraping. Approved access and a source-specific availability adapter remain future work; no Carousell listings are presented as fetched data.
+
+For the merchant recovery flow:
+
+1. In **Business view**, release the cancelled nail appointment and choose its offer price. Three other sample partner openings are already released.
+2. Preview eligible requests. The entire appointment must fit the customer's time window.
+3. In **Customer view**, select a request or create your own.
+4. Review the offer. Use clearly labelled payment simulation, or genuine Stripe-hosted Checkout when a test key is configured.
+5. In Business view, mark the appointment completed. Recovered revenue and the 10% fee update once.
+6. Alternatively, refund an upcoming paid booking. Refunded bookings earn no fee.
+7. Inspect **Stripe integration** for configuration status and the event trail.
+
+Businesses and requests are fictional. Each browser receives an isolated demo workspace. Role switching demonstrates the flow; it is not merchant authentication. No WhatsApp, SMS or email notifications are sent.
+
+## Run locally
+
+Requires Node.js 22.13+, npm and a browser. Built with React, TypeScript, Vinext, Cloudflare Workers and D1 (SQLite).
+
+```sh
+npm ci
+npm run build
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_kind_sheva_callister.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_public_squadron_sinister.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_previous_senator_kelly.sql
+npm run dev -- --port 5173
+```
+
+Open http://localhost:5173. Apply each SQL migration once, in order, to a fresh database. Local data persists in the ignored .wrangler directory; use Reset demo for a new workspace.
+
+```sh
+node scripts/test-server.mjs
+npx tsc --noEmit
+```
+
+The server tests execute the real handler and Stripe SDK against SQLite and a fake HTTP transport. They cover amount verification, signed webhooks and replay, booking holds, Connect parameters, refunds, rollback and accounting. They do not replace testing against a genuine Stripe account.
+
+## Activate Stripe test Checkout
+
+1. Sign in to your own Stripe account, open its sandbox/test environment and obtain a test secret key. Never paste it into a public repository or chat.
+2. Copy .env.example to **.dev.vars** in this project. Set STRIPE_SECRET_KEY to the sk_test_ value. Git ignores the file. This Worker uses .dev.vars, not the example file.
+3. Set APP_URL=http://localhost:5173 and restart. Hosted Checkout becomes available.
+4. For local webhooks, run `stripe listen --forward-to localhost:5173/api/webhook`. Put its signing secret in STRIPE_WEBHOOK_SECRET and restart. On hosting, register the public /api/webhook endpoint and use that endpoint's secret instead.
+5. Subscribe to checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, refund.created, refund.updated and refund.failed.
+6. Release a slot, open a matching request and choose Stripe Checkout. Use Stripe's test card 4242 4242 4242 4242, a future expiry and any three-digit CVC. No actual money moves.
+7. Confirm the returned booking, inspect the event trail and test a refund.
+
+The server retrieves the Checkout Session and validates amount, currency and metadata; the success URL alone is never proof of payment. Signed webhooks confirm payment independently of the browser. Holds expire after 30 minutes, with Stripe checked before releasing them. Live keys and events are rejected.
+
+For hosting, configure secret environment variables on the platform, never in source. Set APP_URL to the deployment's HTTPS origin. Without credentials, the demo remains in explicitly labelled simulation mode.
+
+### Optional Connect demonstration
+
+Set STRIPE_CONNECTED_ACCOUNT_ID to an eligible connected test account belonging to the platform. Checkout then uses a destination charge with a 10% application fee. Full refunds request transfer reversal and application-fee refund.
+
+This is one demo-wide destination, not multi-merchant onboarding. Without Connect, test payments belong to the platform and the displayed fee is illustrative accounting. Stripe collects its application fee at payment; the earned-fee dashboard recognizes completion. Processing costs are not deducted in the dashboard.
+
+## Startup hypothesis
+
+GhostSlot pools flexible demand across independent businesses. A pilot should concentrate supply and demand in one neighborhood while supporting several service categories. Validate vacancy frequency, incremental completed bookings, fill time, repeat usage and willingness to pay. Supporting multiple categories alone does not establish venture potential: the question is whether pooled demand outperforms merchants' existing channels.
+
+Before real-money launch, add merchant authentication, merchant-specific Connect onboarding, scheduling integrations, opted-in customer communications, abuse controls, reconciliation and operational cancellation/refund policies. This prototype is not ready for live payments.
+
+## Source map
+
+- app/page.tsx — merchant/customer flow and dashboards.
+- components/search-experience.tsx and app/search.css — search homepage, results, opening details and feed import.
+- lib/search.ts — transparent query interpretation, filters and sample feed.
+- public/images/ and IMAGE-PROMPTS.md — generated fictional business photos and prompts.
+- app/globals.css — responsive UI.
+- lib/model.ts — matching, integer SGD cents, fees and revenue calculations.
+- lib/server.ts — state machine, Checkout, verification, refunds and signed webhooks.
+- app/api/[...path]/route.ts — Worker API.
+- db/schema.ts and drizzle/ — database schema and migration.
+- scripts/test-server.mjs — offline integration tests.
+
+## Stripe references
+
+[Checkout](https://docs.stripe.com/checkout/quickstart) · [Fulfillment](https://docs.stripe.com/checkout/fulfillment) · [Connect destination charges](https://docs.stripe.com/connect/destination-charges) · [Testing](https://docs.stripe.com/testing)
+
+Built for Hack the Halls: **Your First S$100**.
+
