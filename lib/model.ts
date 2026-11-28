@@ -1,4 +1,4 @@
-export type Slot = {id:string;demo:string;business:string;service:string;category:string;area:string;date:string;time:string;duration:number;price:number;original:number;status:string;customer:string|null;hold:string|null;hold_until:number|null;checkout:string|null;payment:string|null;mode:string|null;refund:string|null;connected:number;source:string;source_key:string|null;checked_at:number|null};
+export type Slot = {share_token?:string|null;id:string;demo:string;business:string;service:string;category:string;area:string;date:string;time:string;duration:number;price:number;original:number;status:string;customer:string|null;hold:string|null;hold_until:number|null;checkout:string|null;payment:string|null;mode:string|null;refund:string|null;connected:number;source:string;source_key:string|null;checked_at:number|null};
 export type Want = {id:string;demo:string;name:string;category:string;area:string;date:string;start:string;end:string;budget:number};
 export const categories = ['Hair','Nails','Massage','Fitness'];
 export const areas = ['Tanjong Pagar','Bugis','Orchard'];

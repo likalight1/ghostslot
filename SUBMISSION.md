@@ -4,49 +4,42 @@
 GhostSlot
 
 ## Description
-GhostSlot helps service businesses turn cancelled appointments into paid replacement bookings. The business dashboard guides an S$80 cancellation through customer matching, payment simulation and completion, then shows S$80 recovered, an S$8 proposed success fee and S$72 for the business before processing costs. Paid, completed and refunded bookings are tracked separately. Consumer search supports the recovery product, including real public availability from two Singapore booking sources. Our proposed 10% fee means 13 completed S$80 replacement bookings would earn our first S$104 before processing costs. Stripe Checkout, signed webhooks and optional Connect routing are implemented; genuine Stripe testing awaits credentials. The recovery demo uses fictional businesses and simulated sales. Publicly indexed businesses are not partners.
+GhostSlot turns a business's WhatsApp waitlist into paid replacement bookings. When an appointment is cancelled, the business creates one slot link and shares a prepared message. A customer opens the link, checks the time and price, and pays to claim it; later visitors see Booked. The dashboard tracks paid replacements and completed recovered revenue. The working demo supports separate browsers, prevents two customers claiming one slot, and includes labelled payment simulation, refunds, Stripe test Checkout code and signed webhooks. Our existing illustrative 10% model shows S$80 recovered, S$8 in fees and S$72 for the business before processing costs. Thirteen such completed bookings would yield S$104 in gross fees. Pricing and willingness to pay remain unvalidated; subscriptions or flat fees are candidates for the business's own waitlist.
 
 ## Submission links
 - Demo: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site
 - GitHub: https://github.com/likalight1/ghostslot
-- Video URL: still required. Upload a walkthrough to YouTube as public or unlisted and test it signed out. A local video is not a submission URL.
+- Video: upload the supplied GhostSlot-demo.mp4 to YouTube as public or unlisted and test it signed out. A public video URL is still required.
 
 ## Two-minute presentation
 
-**0:00–0:15 — The business problem**
+**0:00–0:15 — Problem**
 
-“When an appointment goes empty, that hour cannot be sold tomorrow. GhostSlot helps service businesses find a replacement customer before the slot expires.”
+“You already have a WhatsApp waitlist. But filling a cancellation still means chasing replies, checking payment and telling late responders it's gone. GhostSlot turns that conversation into one claimable link.”
 
-**0:15–0:40 — Recover a cancellation**
+**0:15–0:40 — Create and share**
 
-Start on the Recovery dashboard. Click Recover this cancellation, keep the S$80 price, confirm availability and release. Show Jamie's matching request.
+Create the S$80 replacement offer. Show the message preview and copy the slot link. Explain that Open WhatsApp draft opens a composer: the business chooses recipients and sends it. No message needs to be sent during the presentation.
 
-“This cancellation is worth zero if it stays empty. GhostSlot checks which customers can make the time, want this service and have the budget. These are sample customer requests.”
+**0:40–1:10 — Customer claims the opening**
 
-**0:40–1:05 — Payment and completion**
+Open the customer page, enter Jamie and confirm the details. Simulate payment. Open the same link in a separate browser to show Booked.
 
-Click Preview customer payment, then Simulate payment. Show the paid replacement total. Click Mark service completed.
+“The first successful payment claims the slot. Another customer cannot buy it. This payment is simulated; Stripe test Checkout requires credentials.”
 
-“Payment simulation secures the sample opening. Completion records S$80 recovered, our proposed S$8 fee and S$72 for the business before processing costs. Refunds earn no recovery fee. Stripe test Checkout can replace this simulation once credentials are configured.”
+**1:10–1:35 — Revenue recovered**
 
-**1:05–1:20 — Real discovery, supporting the business**
+Return to the business dashboard. It shows S$80 paid and upcoming. Mark the service completed and show S$80 recovered, the illustrative S$8 fee and S$72 business share before processing costs. Refunds earn no recovery fee.
 
-Open Real availability and search Cycling lessons under $100. Show source timestamps and Check & continue.
+**1:35–2:00 — Paying customer and first S$100**
 
-“Public availability discovery already works for two sources. Those businesses are not partners, and these openings are not verified cancellations. The business pilot is the next validation step.”
+“The business brings its customers, so we don't need to build a marketplace first. Our existing demo models a 10% success fee: 13 completed S$80 bookings yields S$104 before processing costs. For an existing waitlist we would also test a small subscription or flat fee. Our pilot measures time saved, fill rate and willingness to pay.”
 
-**1:20–1:45 — First S$100**
-
-“Our proposed price is 10% of completed replacement bookings. Thirteen S$80 bookings would earn S$104 in gross fees before processing costs. We would recruit five businesses in one neighborhood and start with their opted-in flexible customers.”
-
-**1:45–2:00 — What we must prove**
-
-“The pilot must show that we fill slots that would otherwise stay empty, beyond what the business's existing waitlist achieves. If we can do that repeatedly, businesses have a concrete reason to pay.”
-
-## Before submitting
-- Open the demo and repository signed out.
-- Check current availability shortly before presenting; inventory can change.
-- Keep payment simulation labels visible until real Stripe testing is complete.
-- Keep real discovery and fictional partner recovery distinct.
-- Do not call sample bookings traction or public businesses partners.
-- Upload and verify the required video URL.
+## Demo boundaries
+- All shareable slot offers are fictional. Payment simulation creates no Stripe payment and moves no money.
+- Stripe test integration is implemented; live account testing is pending credentials.
+- WhatsApp is a pre-filled composer link. No automatic sends, contact imports or delivery tracking.
+- The public link exposes one appointment; it does not grant merchant access.
+- Real availability remains a secondary read-only view for two public sources, not partners or verified cancellations.
+- The merchant dashboard is a browser-isolated demo, not production merchant authentication.
+- Test the demo, repository and video URLs signed out before submission.

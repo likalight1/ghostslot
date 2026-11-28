@@ -151,6 +151,43 @@ try {
   const preserved=await api('import-feed',sampleFeed());
   assert.equal(preserved.data.slots.find(x=>x.id===importedMassage.id).status,'paid');
   assert.equal((await api('import-feed',{slots:[{key:'bad'}]})).status,400);
+  // Public slot links grant booking access only, never merchant workspace access.
+  {
+  const publicCall=async(token,body,visitorCookie='',overrides={})=>{
+    const response=await handle(new Request('https://ghostslot.example/api/claim?token='+token,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Origin:'https://ghostslot.example',cookie:visitorCookie},body:body===undefined?undefined:JSON.stringify(body)}),{...env,...overrides});
+    return {status:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]||''};
+  };
+  let fresh=await api('reset',{}),opening=fresh.data.slots[0];
+  let shared=await api('release',{slotId:opening.id,price:8000});
+  let token=shared.data.slots[0].share_token;
+  assert.ok(token);assert.notEqual(token,opening.id);assert.equal((await publicCall('bad')).status,404);
+  const publicState=await publicCall(token);assert.equal(publicState.status,200);
+  for(const field of ['demo','customer','hold','payment','checkout','id'])assert.equal(publicState.data.slot[field],undefined);
+  assert.equal((await publicCall(token,{action:'complete'})).status,400);
+  assert.equal((await publicCall(token,{action:'simulate',name:'Jamie',accepted:false,expectedPrice:8000})).status,400);
+  assert.match((await publicCall(token,{action:'decline',name:'Jamie',accepted:true,expectedPrice:8000})).data.notice,/declined/);
+  assert.equal((await publicCall(token,{action:'simulate',name:'Jamie',accepted:true,expectedPrice:1})).status,409);
+  const race=await Promise.all(['Jamie','Alex'].map(name=>publicCall(token,{action:'simulate',name,accepted:true,expectedPrice:8000,price:1})));
+  assert.deepEqual(race.map(x=>x.status).sort(),[200,409]);
+  const winner=race.find(x=>x.status===200);assert.equal(winner.data.slot.price,8000);assert.equal(winner.data.ownBooking,true);
+  assert.equal((await publicCall(token)).data.ownBooking,false);assert.equal((await publicCall(token,undefined,winner.cookie)).data.ownBooking,true);
+  assert.equal((await api('state')).data.slots[0].status,'paid');await api('complete',{slotId:opening.id});
+  assert.equal((await publicCall(token)).data.slot.status,'completed');
+  assert.equal((await publicCall(token,{action:'simulate',name:'Late',accepted:true,expectedPrice:8000})).status,409);
+  fresh=await api('reset',{});opening=fresh.data.slots[0];shared=await api('release',{slotId:opening.id,price:8000});token=shared.data.slots[0].share_token;
+  failCreate=true;assert.equal((await publicCall(token,{action:'checkout',name:'Jamie',accepted:true,expectedPrice:8000})).status,500);failCreate=false;
+  assert.equal((await publicCall(token)).data.slot.status,'released');
+  const checkout=await publicCall(token,{action:'checkout',name:'Jamie',accepted:true,expectedPrice:8000});assert.equal(checkout.status,200);
+  assert.match(checkoutForm.get('success_url'),/\/claim\?token=/);assert.equal(checkoutForm.get('line_items[0][price_data][unit_amount]'),'8000');
+  assert.equal(checkoutForm.get('payment_intent_data[application_fee_amount]'),'800');
+  assert.equal((await publicCall(token,{action:'cancel'})).status,403);
+  const latest=[...sessions.values()].at(-1);latest.payment_status='paid';latest.status='complete';latest.amount_total=1;
+  assert.equal((await publicCall(token,{action:'verify',sessionId:latest.id},checkout.cookie)).data.slot.status,'holding');
+  latest.amount_total=8000;
+  assert.equal((await publicCall(token,{action:'verify',sessionId:latest.id},checkout.cookie)).data.slot.status,'paid');
+  await api('refund',{slotId:opening.id});assert.equal((await publicCall(token)).data.slot.status,'refunded');
+  console.log('PASS: public slot-link isolation, privacy, independent visitors, atomic claim race, fixed server price, decline, Stripe return ownership, verification, failure rollback and refund.');
+  }
   console.log('PASS: Stripe transport fixtures, atomic holds, amount verification, signed webhook replay, Connect fee/refund parameters, failure rollback, cancellation, completion accounting. Real Stripe credentials still required for an end-to-end Checkout test.');
 } finally {
   globalThis.fetch = originalFetch;

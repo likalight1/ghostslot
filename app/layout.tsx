@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "GhostSlot | Recover cancelled bookings",
-  description: "Turn cancelled appointments into paid replacement bookings. Follow customer matching, payment and recovered revenue in the GhostSlot business demo.",
+  description: "Fill cancelled slots from your WhatsApp waitlist. Share one slot link, let a customer pay to claim it, and track recovered revenue.",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",

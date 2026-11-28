@@ -2,22 +2,24 @@
 
 **Give an empty slot a second chance.**
 
-A hackathon prototype for recovering revenue from cancelled service appointments. **Businesses are the proposed paying customers; consumer discovery supplies replacement demand.** The site includes real public booking discovery and a separate partner recovery simulation covering hair, nails, massage and fitness in Singapore.
+A hackathon prototype for recovering revenue from cancelled service appointments. **Businesses are the proposed paying customers. They bring their existing WhatsApp waitlists; GhostSlot handles the slot link, claim, payment and recovery tracking.** The demo covers hair, nails, massage and fitness in Singapore. Public consumer discovery remains a secondary experiment.
 
 The proposed business model is a 10% success fee on completed replacement bookings. Thirteen S$80 completed bookings would generate S$104 in gross fees before payment processing costs. This is a hypothesis, not evidence of paying customers.
 
-## Try the business recovery flow
+## Try the WhatsApp recovery flow
 
-The homepage is the **Recovery dashboard**. Follow one cancellation from an empty slot to a paid replacement without switching dashboards:
+1. Start on **Recovery dashboard**. Click **Create a replacement offer** for the S$80 cancellation. Confirm availability and create a shareable slot link.
+2. Inspect the prepared WhatsApp message. **Open WhatsApp draft** opens the official click-to-chat composer; you choose recipients and send it. Copy message and Copy slot link also work. GhostSlot never sends or claims to track delivery.
+3. Open **Open customer booking page**, or paste the slot link into a separate browser. The customer sees the service, time and current price, enters an alias and confirms the details. No merchant login or access is granted by the link.
+4. Click **Simulate paying S$80.00 & claim**. This is a working cross-browser state transition with simulated payment, not a real appointment or charge. Genuine Stripe test Checkout is implemented but requires credentials.
+5. A different visitor now sees **This slot is booked**. The business dashboard refreshes automatically and shows S$80 in paid replacements.
+6. Mark the service completed: S$80 recovered, S$8 illustrative fee, S$72 business share before processing costs. A refunded booking earns no recovery fee.
 
-1. Click **Recover this cancellation** for the S$80 Sunday Studio appointment. Confirm availability and release it.
-2. Review the matched sample customer, Jamie. Matching checks service, location, date, full duration and budget.
-3. Click **Preview customer payment**, then **Simulate payment**. No money moves; genuine Stripe test Checkout requires a configured test key.
-4. The dashboard shows S$80 in **Paid replacements**, with completed revenue still at zero.
-5. Click **Mark service completed**. Recovered revenue becomes S$80, the proposed fee is S$8, and the business share is S$72 before processing costs.
-6. Open **See recovered revenue** for the workspace ledger. Completion is counted once. Refunded bookings earn no recovery fee.
+The public link uses a random token scoped to one slot. The public API omits customer names, merchant workspace identifiers, payment IDs and checkout secrets. Claiming checks the current price and availability and uses an atomic state change to prevent double booking. Reading a link does not reserve a slot. A Stripe Checkout hold temporarily reserves it. Checkout return verification and cancellation require the claiming browser's HttpOnly receipt cookie; signed webhooks independently confirm payment.
 
-The business filter scopes the dashboard totals and guided appointment choices. The revenue ledger is workspace-wide. Customer preview, Stripe integration and consumer discovery remain supporting views in the navigation.
+WhatsApp uses the [official pre-filled message link](https://faq.whatsapp.com/5913398998672934), not the WhatsApp Business API. No contacts are imported. You can demonstrate everything with the customer-page shortcut without messaging anyone.
+
+The business filter scopes dashboard totals and guided appointments. The revenue ledger is workspace-wide. The 10% fee is the existing illustrative demo model, not validated pricing for a merchant's own customers. A subscription or flat booking fee should be tested for this workflow.
 
 ## Supporting consumer discovery
 
@@ -42,6 +44,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_public_squadron_sinister.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_previous_senator_kelly.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_nosy_lorna_dane.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0004_outgoing_rhino.sql
 npm run dev -- --port 5173
 ```
 
@@ -77,14 +80,15 @@ This is one demo-wide destination, not multi-merchant onboarding. Without Connec
 
 ## Startup hypothesis
 
-GhostSlot pools flexible demand across independent businesses. A pilot should concentrate supply and demand in one neighborhood while supporting several service categories. Validate vacancy frequency, incremental completed bookings, fill time, repeat usage and willingness to pay. Supporting multiple categories alone does not establish venture potential: the question is whether pooled demand outperforms merchants' existing channels.
+GhostSlot starts with a business's existing WhatsApp waitlist. Validate whether a payment-backed slot link reduces manual replies, payment chasing and conflicting confirmations, and whether it fills cancellations faster than ordinary WhatsApp messages. Test a subscription or flat fee for this workflow. Shared consumer demand is a later expansion hypothesis, not a prerequisite or an existing audience.
 
 Before real-money launch, add merchant authentication, merchant-specific Connect onboarding, scheduling integrations, opted-in customer communications, abuse controls, reconciliation and operational cancellation/refund policies. This prototype is not ready for live payments.
 
 ## Source map
 
 - app/page.tsx — merchant/customer flow and dashboards.
-- components/recovery-flow.tsx and app/recovery.css — guided cancellation-to-revenue journey.
+- components/recovery-flow.tsx, components/slot-share.tsx and app/recovery.css — guided offer, WhatsApp draft and revenue journey.
+- app/claim/page.tsx — independent customer claim page using a public slot token.
 - components/live-search.tsx and app/live.css — real public search, evidence and provider handoff.
 - lib/live.ts and app/api/live-search/route.ts — bounded public-source adapters, availability validation and D1 cache.
 - components/search-experience.tsx and app/search.css — search homepage, results, opening details and feed import.
