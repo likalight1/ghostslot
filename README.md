@@ -8,14 +8,14 @@ The proposed pilot is **S$20 per business per month, with no GhostSlot booking c
 
 [Interactive app](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site) · [Showcase](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/demo) · [Demo video](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/GhostSlot-demo.mp4) · [GitHub](https://github.com/likalight1/ghostslot)
 
-Release check: the refreshed showcase and video are being prepared for publication. Verify these public URLs signed out before submitting.
+Public showcase, MP4 playback and repository access were checked without login on 29 November 2026 (Singapore). Recheck before the event.
 
 ## Try the WhatsApp recovery flow
 
 1. Start on **Recovery dashboard**. Click **Create a replacement offer** for the S$80 cancellation. Confirm availability and create a shareable slot link.
 2. Inspect the prepared WhatsApp message. **Open WhatsApp draft** opens the official click-to-chat composer; you choose recipients and send it. Copy message and Copy slot link also work. GhostSlot never sends or claims to track delivery.
 3. Open **Open customer booking page**, or paste the slot link into a separate browser. The customer sees the service, time and current price, enters an alias and confirms the details. No merchant login or access is granted by the link.
-4. Choose **Stripe test Checkout** when configured, or the explicitly labelled payment simulation. A genuine Stripe-hosted sandbox card payment, return verification and Stripe test refund have passed locally. Hosted end-to-end verification is pending this release. Neither mode creates a real appointment or moves live money.
+4. Choose **Stripe test Checkout** when configured, or the explicitly labelled payment simulation. Genuine Stripe-hosted sandbox payment and refund passed locally and on the public site. The hosted test blocked the success-page return and confirmed the booking through the signed webhook; a second visitor was blocked. Neither mode creates a real appointment or moves live money.
 5. A different visitor now sees **This slot is booked**. The business dashboard refreshes automatically and shows S$80 in paid replacements.
 6. Mark the service completed: S$80 in completed replacement value, with no GhostSlot booking commission. Processing costs are not deducted in this demo. Refunded bookings are excluded from completed recovery totals. This measures replacement value, not proven incremental profit.
 

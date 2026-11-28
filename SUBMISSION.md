@@ -15,7 +15,7 @@ Cancelled. Not lost. GhostSlot turns an empty service appointment into a paid re
 - Video URL: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/GhostSlot-demo.mp4
 - GitHub repository URL: https://github.com/likalight1/ghostslot
 
-Release checkpoint: the refreshed showcase and video are being prepared for publication. Test every URL signed out before submitting. If the gallery benefits from a YouTube preview, upload the finished video as public or unlisted and replace the video URL; YouTube is optional under the supplied submission wording.
+Public links and MP4 playback passed signed-out checks on 29 November 2026 (Singapore). Recheck before submitting. If the gallery benefits from a YouTube preview, upload the finished video as public or unlisted and replace the video URL; YouTube is optional under the supplied submission wording.
 
 ## Two-minute presentation
 
@@ -51,7 +51,7 @@ Return to the business dashboard: S$80 payment secured. Mark the service complet
 
 ## What is verified, and what is a prototype?
 
-- Genuine Stripe-hosted sandbox payment, return verification and Stripe test refund have passed locally. Hosted end-to-end verification is pending this release; do not claim otherwise until it passes.
+- Verified locally and on the public site: genuine Stripe sandbox payment and refund. Hosted confirmation succeeded with the customer return blocked, using the signed webhook; another visitor could not claim the booked slot.
 - All shareable offers are fictional. Stripe sandbox payments move test funds only. Payment simulation creates no Stripe payment.
 - Signed payment webhooks and atomic claim handling are implemented. The server validates payment amount, currency and booking metadata.
 - WhatsApp is a pre-filled composer link, with no automatic sending, contact import or delivery tracking.
