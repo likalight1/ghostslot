@@ -1,45 +1,69 @@
 # GhostSlot — submission kit
 
 ## Project name
+
 GhostSlot
 
-## Description
-GhostSlot turns a business's WhatsApp waitlist into paid replacement bookings. When an appointment is cancelled, the business creates one slot link and shares a prepared message. A customer opens the link, checks the time and price, and pays to claim it; later visitors see Booked. The dashboard tracks paid replacements and completed recovered revenue. The working demo supports separate browsers, prevents two customers claiming one slot, and includes labelled payment simulation, refunds, Stripe test Checkout code and signed webhooks. Our existing illustrative 10% model shows S$80 recovered, S$8 in fees and S$72 for the business before processing costs. Thirteen such completed bookings would yield S$104 in gross fees. Pricing and willingness to pay remain unvalidated; subscriptions or flat fees are candidates for the business's own waitlist.
+## Description · what does it do?
+
+Cancelled. Not lost. GhostSlot turns an empty service appointment into a paid replacement using the customers already on a business's WhatsApp waitlist. The business creates one slot link and shares a prepared message; a customer checks the details and pays through Stripe test Checkout. Other visitors see that it is booked. The dashboard tracks payment secured, service completed and refunds. Try the same link in two browsers to see one opening become one booking. Our proposed pilot costs S$20 per business per month with no GhostSlot booking commission: five subscribers would earn our first S$100. Pricing remains unvalidated. The prototype uses fictional appointments and test funds, with a clearly labelled payment simulation available too.
 
 ## Submission links
-- Demo: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site
-- GitHub: https://github.com/likalight1/ghostslot
-- Video: upload the supplied GhostSlot-demo.mp4 to YouTube as public or unlisted and test it signed out. A public video URL is still required.
+
+- Demo URL: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/demo
+- Interactive app: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site
+- Video URL: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/GhostSlot-demo.mp4
+- GitHub repository URL: https://github.com/likalight1/ghostslot
+
+Release checkpoint: the refreshed showcase and video are being prepared for publication. Test every URL signed out before submitting. If the gallery benefits from a YouTube preview, upload the finished video as public or unlisted and replace the video URL; YouTube is optional under the supplied submission wording.
 
 ## Two-minute presentation
 
-**0:00–0:15 — Problem**
+**0:00–0:15 — The empty hour**
 
-“You already have a WhatsApp waitlist. But filling a cancellation still means chasing replies, checking payment and telling late responders it's gone. GhostSlot turns that conversation into one claimable link.”
+“A customer cancels an S$80 appointment. The business already has people waiting on WhatsApp. But it still has to chase replies, collect payment and tell late responders the slot is gone. GhostSlot gives that empty hour another chance.”
 
 **0:15–0:40 — Create and share**
 
-Create the S$80 replacement offer. Show the message preview and copy the slot link. Explain that Open WhatsApp draft opens a composer: the business chooses recipients and sends it. No message needs to be sent during the presentation.
+Create the S$80 replacement offer. Show the exact time, price and prepared WhatsApp message. Copy the customer link.
 
-**0:40–1:10 — Customer claims the opening**
+“Keep your customers and your WhatsApp. Create one offer and share it with the people who asked for an opening.”
 
-Open the customer page, enter Jamie and confirm the details. Simulate payment. Open the same link in a separate browser to show Booked.
+The WhatsApp button opens a draft; the business chooses recipients and sends it. No message needs to be sent during the demo.
 
-“The first successful payment claims the slot. Another customer cannot buy it. This payment is simulated; Stripe test Checkout requires credentials.”
+**0:40–1:10 — One opening, one paid claim**
 
-**1:10–1:35 — Revenue recovered**
+Open the customer page, enter an alias, confirm the details and complete Stripe sandbox Checkout. Use the captioned recording if network latency threatens the two-minute limit. Open the same slot link in a separate browser to show Booked.
 
-Return to the business dashboard. It shows S$80 paid and upcoming. Mark the service completed and show S$80 recovered, the illustrative S$8 fee and S$72 business share before processing costs. Refunds earn no recovery fee.
+“That is genuine Stripe test Checkout. A booking hold protects the opening while this customer pays. Once payment is verified, another visitor cannot buy it.”
 
-**1:35–2:00 — Paying customer and first S$100**
+If using the instant fallback, say “This payment is simulated” instead; never describe a simulated transition as a Stripe payment.
 
-“The business brings its customers, so we don't need to build a marketplace first. Our existing demo models a 10% success fee: 13 completed S$80 bookings yields S$104 before processing costs. For an existing waitlist we would also test a small subscription or flat fee. Our pilot measures time saved, fill rate and willingness to pay.”
+**1:10–1:35 — Show the result**
 
-## Demo boundaries
-- All shareable slot offers are fictional. Payment simulation creates no Stripe payment and moves no money.
-- Stripe test integration is implemented; live account testing is pending credentials.
-- WhatsApp is a pre-filled composer link. No automatic sends, contact imports or delivery tracking.
-- The public link exposes one appointment; it does not grant merchant access.
-- Real availability remains a secondary read-only view for two public sources, not partners or verified cancellations.
-- The merchant dashboard is a browser-isolated demo, not production merchant authentication.
-- Test the demo, repository and video URLs signed out before submission.
+Return to the business dashboard: S$80 payment secured. Mark the service completed and show S$80 in completed replacement value. A refund reverses its contribution to the completed recovery total.
+
+“The business can see the replacement payment and what was completed. These figures are before processing costs; we take no booking commission.”
+
+**1:35–2:00 — Who pays, and the first S$100**
+
+“Our first customers would be independent service providers coordinating appointments manually in chat. The proposed pilot is S$20 a month. Five subscribing businesses gets us to our first S$100. Next we will test whether owners save enough time and refill enough appointments to keep paying.”
+
+## What is verified, and what is a prototype?
+
+- Genuine Stripe-hosted sandbox payment, return verification and Stripe test refund have passed locally. Hosted end-to-end verification is pending this release; do not claim otherwise until it passes.
+- All shareable offers are fictional. Stripe sandbox payments move test funds only. Payment simulation creates no Stripe payment.
+- Signed payment webhooks and atomic claim handling are implemented. The server validates payment amount, currency and booking metadata.
+- WhatsApp is a pre-filled composer link, with no automatic sending, contact import or delivery tracking.
+- Customers come from the business's own audience; GhostSlot has not built a customer marketplace.
+- The merchant dashboard is a browser-isolated demo, not production merchant authentication. A customer link does not grant merchant access.
+- Connect is optional and not configured. No merchant payout is demonstrated. Subscription billing is not activated; there are no claimed paying customers.
+- The business must update its existing calendar manually. Calendar synchronization and merchant onboarding remain future work.
+- “Recovered” measures completed replacement value before processing costs, not incremental profit. Original retained deposits and cancellation charges are not modelled.
+- Secondary public availability search reads two external sources; those businesses are not partners, and openings are not verified cancellations.
+
+## Answer the obvious objection
+
+“Why not just use WhatsApp?” — Keep using it. GhostSlot adds a priced offer, payment-backed claim, availability state and recovery record around that conversation.
+
+“Doesn't this already exist?” — Waitlists and one-use payment links already exist. We are testing whether a small cancellation-to-payment workflow is useful enough for businesses that do not want to migrate their entire calendar. A competitive advantage and willingness to pay are not yet proven.

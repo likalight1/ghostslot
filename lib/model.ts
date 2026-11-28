@@ -3,7 +3,8 @@ export type Want = {id:string;demo:string;name:string;category:string;area:strin
 export const categories = ['Hair','Nails','Massage','Fitness'];
 export const areas = ['Tanjong Pagar','Bugis','Orchard'];
 export const amount=(cents:number)=>'S$'+new Intl.NumberFormat('en-SG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
-export const fee=(cents:number)=>Math.round(cents/10);
+// Proposed S$20/month business plan; no commission on replacement bookings.
+export const fee=(_cents:number)=>0;
 export const minutes=(t:string)=>{const [h,m]=t.split(':').map(Number);return h*60+m;};
 export function matches(slot:Slot,want:Want){return slot.category===want.category&&slot.area===want.area&&slot.date===want.date&&slot.price<=want.budget&&minutes(slot.time)>=minutes(want.start)&&minutes(slot.time)+slot.duration<=minutes(want.end);}
 export function tomorrow(){return new Date(Date.now()+32*3600000).toISOString().slice(0,10);}

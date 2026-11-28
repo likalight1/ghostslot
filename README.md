@@ -4,22 +4,26 @@
 
 A hackathon prototype for recovering revenue from cancelled service appointments. **Businesses are the proposed paying customers. They bring their existing WhatsApp waitlists; GhostSlot handles the slot link, claim, payment and recovery tracking.** The demo covers hair, nails, massage and fitness in Singapore. Public consumer discovery remains a secondary experiment.
 
-The proposed business model is a 10% success fee on completed replacement bookings. Thirteen S$80 completed bookings would generate S$104 in gross fees before payment processing costs. This is a hypothesis, not evidence of paying customers.
+The proposed pilot is **S$20 per business per month, with no GhostSlot booking commission**. Five subscribing businesses would earn the first S$100 in monthly subscription revenue. This price and willingness to pay are unvalidated; subscription billing is not activated. Payment processing costs would still apply.
+
+[Interactive app](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site) · [Showcase](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/demo) · [Demo video](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/GhostSlot-demo.mp4) · [GitHub](https://github.com/likalight1/ghostslot)
+
+Release check: the refreshed showcase and video are being prepared for publication. Verify these public URLs signed out before submitting.
 
 ## Try the WhatsApp recovery flow
 
 1. Start on **Recovery dashboard**. Click **Create a replacement offer** for the S$80 cancellation. Confirm availability and create a shareable slot link.
 2. Inspect the prepared WhatsApp message. **Open WhatsApp draft** opens the official click-to-chat composer; you choose recipients and send it. Copy message and Copy slot link also work. GhostSlot never sends or claims to track delivery.
 3. Open **Open customer booking page**, or paste the slot link into a separate browser. The customer sees the service, time and current price, enters an alias and confirms the details. No merchant login or access is granted by the link.
-4. Click **Simulate paying S$80.00 & claim**. This is a working cross-browser state transition with simulated payment, not a real appointment or charge. Genuine Stripe test Checkout is implemented but requires credentials.
+4. Choose **Stripe test Checkout** when configured, or the explicitly labelled payment simulation. A genuine Stripe-hosted sandbox card payment, return verification and Stripe test refund have passed locally. Hosted end-to-end verification is pending this release. Neither mode creates a real appointment or moves live money.
 5. A different visitor now sees **This slot is booked**. The business dashboard refreshes automatically and shows S$80 in paid replacements.
-6. Mark the service completed: S$80 recovered, S$8 illustrative fee, S$72 business share before processing costs. A refunded booking earns no recovery fee.
+6. Mark the service completed: S$80 in completed replacement value, with no GhostSlot booking commission. Processing costs are not deducted in this demo. Refunded bookings are excluded from completed recovery totals. This measures replacement value, not proven incremental profit.
 
 The public link uses a random token scoped to one slot. The public API omits customer names, merchant workspace identifiers, payment IDs and checkout secrets. Claiming checks the current price and availability and uses an atomic state change to prevent double booking. Reading a link does not reserve a slot. A Stripe Checkout hold temporarily reserves it. Checkout return verification and cancellation require the claiming browser's HttpOnly receipt cookie; signed webhooks independently confirm payment.
 
 WhatsApp uses the [official pre-filled message link](https://faq.whatsapp.com/5913398998672934), not the WhatsApp Business API. No contacts are imported. You can demonstrate everything with the customer-page shortcut without messaging anyone.
 
-The business filter scopes dashboard totals and guided appointments. The revenue ledger is workspace-wide. The 10% fee is the existing illustrative demo model, not validated pricing for a merchant's own customers. A subscription or flat booking fee should be tested for this workflow.
+The business filter scopes dashboard totals and guided appointments. The revenue ledger is workspace-wide. Original cancellation fees, retained deposits and business operating costs are not modelled.
 
 ## Supporting consumer discovery
 
@@ -31,7 +35,7 @@ These businesses are **not GhostSlot partners**. Real bookings and payments stay
 
 **Marketplace demo** searches fictional partner inventory. Its Our sources panel imports a supplied sample JSON feed, deduplicates repeat imports and protects held/booked inventory. Imported availability becomes stale after 15 minutes. It does not reserve inventory in an external scheduler. Carousell is visibly **not connected**; approved access and a source-specific adapter remain future work.
 
-Businesses and requests in the partner recovery simulation are fictional. Each browser receives an isolated demo workspace. Role switching demonstrates the flow; it is not merchant authentication. No WhatsApp, SMS or email notifications are sent.
+Businesses and requests in the partner recovery demo are fictional. Each merchant browser receives an isolated demo workspace. Role switching demonstrates the flow; it is not merchant authentication. No WhatsApp, SMS or email notifications are sent. The business must keep its own calendar current: external calendar synchronization is not implemented.
 
 ## Run locally
 
@@ -61,11 +65,11 @@ The server tests execute the real handler and Stripe SDK against SQLite and a fa
 ## Activate Stripe test Checkout
 
 1. Sign in to your own Stripe account, open its sandbox/test environment and obtain a test secret key. Never paste it into a public repository or chat.
-2. Copy .env.example to **.dev.vars** in this project. Set STRIPE_SECRET_KEY to the sk_test_ value. Git ignores the file. This Worker uses .dev.vars, not the example file.
+2. Copy .env.example to **.dev.vars** in this project. Set STRIPE_SECRET_KEY to a sandbox key beginning sk_test_, rk_test_ or rkcs_test_, with permissions for the operations used. Git ignores the file. This Worker uses .dev.vars, not the example file. No keys are supplied in this repository.
 3. Set APP_URL=http://localhost:5173 and restart. Hosted Checkout becomes available.
 4. For local webhooks, run `stripe listen --forward-to localhost:5173/api/webhook`. Put its signing secret in STRIPE_WEBHOOK_SECRET and restart. On hosting, register the public /api/webhook endpoint and use that endpoint's secret instead.
 5. Subscribe to checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, refund.created, refund.updated and refund.failed.
-6. Release a slot, open a matching request and choose Stripe Checkout. Use Stripe's test card 4242 4242 4242 4242, a future expiry and any three-digit CVC. No actual money moves.
+6. Release a slot, open its customer link and choose Stripe test Checkout. Use Stripe's test card 4242 4242 4242 4242, a future expiry and any three-digit CVC. No actual money moves.
 7. Confirm the returned booking, inspect the event trail and test a refund.
 
 The server retrieves the Checkout Session and validates amount, currency and metadata; the success URL alone is never proof of payment. Signed webhooks confirm payment independently of the browser. Holds expire after 30 minutes, with Stripe checked before releasing them. Live keys and events are rejected.
@@ -74,13 +78,15 @@ For hosting, configure secret environment variables on the platform, never in so
 
 ### Optional Connect demonstration
 
-Set STRIPE_CONNECTED_ACCOUNT_ID to an eligible connected test account belonging to the platform. Checkout then uses a destination charge with a 10% application fee. Full refunds request transfer reversal and application-fee refund.
+Connect is optional and is not configured for this demo. Set STRIPE_CONNECTED_ACCOUNT_ID to an eligible connected test account belonging to the platform to exercise a destination charge. There is no GhostSlot application fee; full refunds request transfer reversal.
 
-This is one demo-wide destination, not multi-merchant onboarding. Without Connect, test payments belong to the platform and the displayed fee is illustrative accounting. Stripe collects its application fee at payment; the earned-fee dashboard recognizes completion. Processing costs are not deducted in the dashboard.
+This is one demo-wide destination, not multi-merchant onboarding. Without Connect, test payments belong to the platform; no merchant payout is demonstrated. Processing costs are not deducted in the dashboard.
 
 ## Startup hypothesis
 
-GhostSlot starts with a business's existing WhatsApp waitlist. Validate whether a payment-backed slot link reduces manual replies, payment chasing and conflicting confirmations, and whether it fills cancellations faster than ordinary WhatsApp messages. Test a subscription or flat fee for this workflow. Shared consumer demand is a later expansion hypothesis, not a prerequisite or an existing audience.
+GhostSlot starts with a business's existing WhatsApp waitlist. Validate whether a payment-backed slot link reduces manual replies, payment chasing and conflicting confirmations, and whether it fills cancellations faster than ordinary WhatsApp messages. Test the proposed S$20/month subscription with independent providers who coordinate appointments manually. Shared consumer demand is a later expansion hypothesis, not a prerequisite or an existing audience.
+
+Existing products already cover much of this problem: [Fresha has automated WhatsApp waitlist updates](https://www.fresha.com/help-center/knowledge-base/calendar/169-send-waitlist-updates), and [Stripe Payment Links support a payment limit](https://docs.stripe.com/payment-links/customize). GhostSlot tests a focused cancellation-to-payment workflow without a full calendar migration; a competitive advantage has not yet been established.
 
 Before real-money launch, add merchant authentication, merchant-specific Connect onboarding, scheduling integrations, opted-in customer communications, abuse controls, reconciliation and operational cancellation/refund policies. This prototype is not ready for live payments.
 
@@ -89,6 +95,7 @@ Before real-money launch, add merchant authentication, merchant-specific Connect
 - app/page.tsx — merchant/customer flow and dashboards.
 - components/recovery-flow.tsx, components/slot-share.tsx and app/recovery.css — guided offer, WhatsApp draft and revenue journey.
 - app/claim/page.tsx — independent customer claim page using a public slot token.
+- app/demo/page.tsx — public showcase, walkthrough video and trial instructions.
 - components/live-search.tsx and app/live.css — real public search, evidence and provider handoff.
 - lib/live.ts and app/api/live-search/route.ts — bounded public-source adapters, availability validation and D1 cache.
 - components/search-experience.tsx and app/search.css — search homepage, results, opening details and feed import.

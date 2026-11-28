@@ -26,13 +26,14 @@ const sqlite = new DatabaseSync(':memory:');
 for (const file of (await readdir(new URL('drizzle/', root))).filter(x => x.endsWith('.sql')).sort()) {
   sqlite.exec(await readFile(new URL('drizzle/' + file, root), 'utf8'));
 }
+let beforeRun;
 function statement(sql, args = []) {
   const stmt = sqlite.prepare(sql);
   return {
     bind: (...values) => statement(sql, values),
     first: async () => stmt.get(...args) ?? null,
     all: async () => ({ results: stmt.all(...args) }),
-    run: async () => ({ meta: { changes: Number(stmt.run(...args).changes) } }),
+    run: async () => { if (beforeRun) await beforeRun(sql, args); return { meta: { changes: Number(stmt.run(...args).changes) } }; },
   };
 }
 const env = {
@@ -52,7 +53,9 @@ async function api(path, body, overrides = {}) {
   return { status: response.status, data: await response.json() };
 }
 const sessions = new Map();
-let checkoutForm, refundForm, failCreate = false;
+const refunds = new Map();
+let checkoutForm, refundForm, failCreate = false, refundStatus = 'succeeded', refundLatestStatus, beforeRefundReturn;
+const refundKeys = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
   const path = new URL(String(url)).pathname;
@@ -79,8 +82,13 @@ globalThis.fetch = async (url, options) => {
   }
   if (path === '/v1/refunds') {
     refundForm = form;
-    return Response.json({ id: 're_fixture', object: 'refund', status: 'succeeded' });
+    refundKeys.push(new Headers(options.headers).get('idempotency-key'));
+    const refund = { id: 're_fixture_' + (refunds.size + 1), object: 'refund', status: refundStatus, payment_intent: form.get('payment_intent') };
+    refunds.set(refund.id, { ...refund, status: refundLatestStatus || refundStatus });
+    if (beforeRefundReturn) await beforeRefundReturn(refund);
+    return Response.json(refund);
   }
+  if (path.startsWith('/v1/refunds/')) return Response.json(refunds.get(path.split('/')[3]));
   throw new Error('Unexpected network request: ' + path);
 };
 async function sendEvent(event, valid = true) {
@@ -100,7 +108,7 @@ try {
   assert.equal((await api('checkout', booking, { STRIPE_SECRET_KEY: 'sk_live_rejected' })).status, 503);
   assert.equal((await api('checkout', booking)).status, 200);
   assert.equal(checkoutForm.get('allowed_payment_method_types[0]'), 'card');
-  assert.equal(checkoutForm.get('payment_intent_data[application_fee_amount]'), '800');
+  assert.equal(checkoutForm.get('payment_intent_data[application_fee_amount]'), null);
   assert.equal(checkoutForm.get('payment_intent_data[transfer_data][destination]'), 'acct_fixture');
   assert.equal((await api('checkout', booking)).status, 409);
   const session = sessions.get('cs_test_1');
@@ -116,7 +124,7 @@ try {
   assert.equal(summary((await api('state')).data.slots).fees, 0);
   assert.equal((await api('refund', { slotId: slot.id })).data.slots[0].status, 'refunded');
   assert.equal(refundForm.get('reverse_transfer'), 'true');
-  assert.equal(refundForm.get('refund_application_fee'), 'true');
+  assert.equal(refundForm.get('refund_application_fee'), null);
   assert.equal((await api('refund', { slotId: slot.id })).status, 409);
 
   const fresh = (await api('reset', {})).data;
@@ -133,7 +141,7 @@ try {
   finalSession.payment_status = 'paid'; finalSession.status = 'complete';
   await api('verify', { sessionId: finalSession.id });
   const completed = await api('complete', { slotId: second.slotId });
-  assert.equal(summary(completed.data.slots).fees, 800);
+  assert.equal(summary(completed.data.slots).fees, 0);
   assert.equal(summary(completed.data.slots).recovered, 8000);
   assert.equal((await api('complete', { slotId: second.slotId })).status, 409);
   const parsed=interpretSearch('Massage in Orchard tomorrow after 6pm under $100');
@@ -179,7 +187,7 @@ try {
   assert.equal((await publicCall(token)).data.slot.status,'released');
   const checkout=await publicCall(token,{action:'checkout',name:'Jamie',accepted:true,expectedPrice:8000});assert.equal(checkout.status,200);
   assert.match(checkoutForm.get('success_url'),/\/claim\?token=/);assert.equal(checkoutForm.get('line_items[0][price_data][unit_amount]'),'8000');
-  assert.equal(checkoutForm.get('payment_intent_data[application_fee_amount]'),'800');
+  assert.equal(checkoutForm.get('payment_intent_data[application_fee_amount]'),null);
   assert.equal((await publicCall(token,{action:'cancel'})).status,403);
   const latest=[...sessions.values()].at(-1);latest.payment_status='paid';latest.status='complete';latest.amount_total=1;
   assert.equal((await publicCall(token,{action:'verify',sessionId:latest.id},checkout.cookie)).data.slot.status,'holding');
@@ -188,6 +196,68 @@ try {
   await api('refund',{slotId:opening.id});assert.equal((await publicCall(token)).data.slot.status,'refunded');
   console.log('PASS: public slot-link isolation, privacy, independent visitors, atomic claim race, fixed server price, decline, Stripe return ownership, verification, failure rollback and refund.');
   }
+  // A stale expiration/cancellation must not release a newer Checkout hold.
+  for (const action of ['expired-webhook', 'merchant-cancel']) {
+    const fresh = (await api('reset', {})).data;
+    const slot = fresh.slots[0];
+    await api('release', { slotId: slot.id, price: 8000 });
+    await api('checkout', { slotId: slot.id, requestId: fresh.requests[0].id });
+    const previous = [...sessions.values()].at(-1);
+    beforeRun = async (sql, args) => {
+      if (!sql.startsWith("UPDATE slots SET status='released'") || args[0] !== slot.id) return;
+      beforeRun = undefined;
+      // Another request already released the old hold and a new visitor reserved it.
+      sqlite.prepare("UPDATE slots SET hold='new-visitor',checkout='cs_test_new_visitor',hold_until=? WHERE id=?").run(Date.now() + 31 * 60000, slot.id);
+    };
+    const result = action === 'expired-webhook'
+      ? await sendEvent({ id: 'evt_expired_race', object: 'event', livemode: false, type: 'checkout.session.expired', data: { object: { ...previous, status: 'expired' } } })
+      : await api('cancel-checkout', { slotId: slot.id });
+    assert.equal(result.status, 200);
+    assert.equal(beforeRun, undefined, 'race occurred between reading and releasing the hold');
+    const current = sqlite.prepare('SELECT * FROM slots WHERE id=?').get(slot.id);
+    assert.equal(current.status, 'holding'); assert.equal(current.hold, 'new-visitor'); assert.equal(current.checkout, 'cs_test_new_visitor');
+    // Clear the synthetic hold before reset attempts to retrieve it from Stripe.
+    sqlite.prepare("UPDATE slots SET status='released',checkout=NULL,hold=NULL WHERE id=?").run(slot.id);
+  }
+  // The local 31-minute timeout reconciles Stripe first: paid is fulfilled, open is expired.
+  for (const paid of [false, true]) {
+    const fresh = (await api('reset', {})).data, slot = fresh.slots[0];
+    await api('release', { slotId: slot.id, price: 8000 });
+    await api('checkout', { slotId: slot.id, requestId: fresh.requests[0].id });
+    const session = [...sessions.values()].at(-1);
+    if (paid) { session.payment_status = 'paid'; session.status = 'complete'; }
+    sqlite.prepare('UPDATE slots SET hold_until=? WHERE id=?').run(Date.now() - 1, slot.id);
+    assert.equal((await api('state')).data.slots[0].status, paid ? 'paid' : 'released');
+    assert.equal(session.status, paid ? 'complete' : 'expired');
+  }
+  // A refund event can beat the create response; reconcile after storing its ID.
+  let refundSlot = (await api('state')).data.slots[0];
+  refundStatus = 'pending'; refundLatestStatus = 'succeeded';
+  beforeRefundReturn = async refund => {
+    assert.equal(sqlite.prepare('SELECT refund FROM slots WHERE id=?').get(refundSlot.id).refund, null);
+    await sendEvent({ id: 'evt_early_refund', object: 'event', livemode: false, type: 'refund.updated', data: { object: refunds.get(refund.id) } });
+  };
+  assert.equal((await api('refund', { slotId: refundSlot.id })).data.slots[0].status, 'refunded');
+  beforeRefundReturn = undefined; refundLatestStatus = undefined;
+  // A failed refund is retryable with a different key, while transport retries keep one key.
+  let freshRefund = (await api('reset', {})).data; refundSlot = freshRefund.slots[0];
+  await api('release', { slotId: refundSlot.id, price: 8000 });
+  await api('checkout', { slotId: refundSlot.id, requestId: freshRefund.requests[0].id });
+  let refundSession = [...sessions.values()].at(-1); refundSession.payment_status = 'paid'; refundSession.status = 'complete';
+  await api('verify', { sessionId: refundSession.id });
+  refundStatus = 'failed';
+  assert.equal((await api('refund', { slotId: refundSlot.id })).data.slots[0].status, 'paid');
+  const failedKey = refundKeys.at(-1), failedId = sqlite.prepare('SELECT refund FROM slots WHERE id=?').get(refundSlot.id).refund;
+  assert.ok(failedId, 'preserve terminal failed attempt for a new idempotency key');
+  refundStatus = 'pending';
+  assert.equal((await api('refund', { slotId: refundSlot.id })).data.slots[0].status, 'refund_pending');
+  assert.notEqual(refundKeys.at(-1), failedKey);
+  assert.ok(refundKeys.at(-1).endsWith(failedId));
+  // Recover a missed completion webhook during the next normal dashboard refresh.
+  const pendingId = sqlite.prepare('SELECT refund FROM slots WHERE id=?').get(refundSlot.id).refund;
+  refunds.get(pendingId).status = 'succeeded';
+  assert.equal((await api('state')).data.slots[0].status, 'refunded');
+  console.log('PASS: stale expiration/cancellation races, expired-hold Stripe reconciliation, early/missed refund webhooks, terminal refund failure and safe retry keys.');
   console.log('PASS: Stripe transport fixtures, atomic holds, amount verification, signed webhook replay, Connect fee/refund parameters, failure rollback, cancellation, completion accounting. Real Stripe credentials still required for an end-to-end Checkout test.');
 } finally {
   globalThis.fetch = originalFetch;
