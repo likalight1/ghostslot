@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "GhostSlot | Find your next good opening",
-  description: "Search last-minute service openings across Singapore businesses by time, area and budget. An interactive Hack the Halls prototype.",
+  title: "GhostSlot | Recover cancelled bookings",
+  description: "Turn cancelled appointments into paid replacement bookings. Follow customer matching, payment and recovered revenue in the GhostSlot business demo.",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",

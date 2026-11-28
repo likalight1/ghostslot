@@ -6,29 +6,28 @@ A hackathon prototype for recovering revenue from cancelled service appointments
 
 The proposed business model is a 10% success fee on completed replacement bookings. Thirteen S$80 completed bookings would generate S$104 in gross fees before payment processing costs. This is a hypothesis, not evidence of paying customers.
 
-## Try the flow
+## Try the business recovery flow
 
-The homepage searches real public Bookwhen schedules for [Happy Cycle](https://bookwhen.com/happycycle) and [Muckypups](https://bookwhen.com/muckypups-kids). Try **Cycling lessons under $100** or **Baby activities in Orchard**. Service, neighborhood, date, time and budget filters are editable. Query interpretation uses deterministic rules, not an LLM or unrestricted web search.
+The homepage is the **Recovery dashboard**. Follow one cancellation from an empty slot to a paid replacement without switching dashboards:
 
-The server checks up to eight upcoming event pages per source, within 31 days, from the first published schedule page. It requires both published InStock status and usable ticket availability; a timetable alone is insufficient. Searches share a two-minute cache, and **Check & continue** rechecks the event with a maximum 15-second cache. Source failures and stale data are explicit. Prices may depend on trials, ages or packages; missing prices remain unknown. Final availability and eligibility are determined by the provider.
+1. Click **Recover this cancellation** for the S$80 Sunday Studio appointment. Confirm availability and release it.
+2. Review the matched sample customer, Jamie. Matching checks service, location, date, full duration and budget.
+3. Click **Preview customer payment**, then **Simulate payment**. No money moves; genuine Stripe test Checkout requires a configured test key.
+4. The dashboard shows S$80 in **Paid replacements**, with completed revenue still at zero.
+5. Click **Mark service completed**. Recovered revenue becomes S$80, the proposed fee is S$8, and the business share is S$72 before processing costs.
+6. Open **See recovered revenue** for the workspace ledger. Completion is counted once. Refunded bookings earn no recovery fee.
 
-These businesses are **not GhostSlot partners**. Real bookings and payments stay on Bookwhen. Public openings are not necessarily cancellations, and external bookings do not generate GhostSlot fees or recovery metrics. No generated photos are used to represent these real businesses.
+The business filter scopes the dashboard totals and guided appointment choices. The revenue ledger is workspace-wide. Customer preview, Stripe integration and consumer discovery remain supporting views in the navigation.
 
-Choose **Marketplace demo** for fictional partner inventory. There, try **Massage in Orchard tomorrow after 6pm under $100**.
+## Supporting consumer discovery
 
-Open **Our sources** to import the supplied JSON booking feed. This validates and stores four more openings, deduplicates repeat imports and protects held/booked inventory. Imported availability becomes stale after 15 minutes and must be refreshed to book. It does not reserve inventory in an external scheduling system.
+**Real availability** searches public Bookwhen schedules for [Happy Cycle](https://bookwhen.com/happycycle) and [Muckypups](https://bookwhen.com/muckypups-kids). Try **Cycling lessons under $100** or **Baby activities in Orchard**. Service, neighborhood, date, time and budget filters are editable. Query interpretation uses deterministic rules, not an LLM or unrestricted web search.
 
-Carousell is visibly **not connected**. No official public search API was verified. [CarouBiz's terms](https://support.carousell.com/hc/en-us/articles/360023894734-CarouBiz-Terms-Conditions) restrict automated scraping. Approved access and a source-specific availability adapter remain future work; no Carousell listings are presented as fetched data.
+The server checks up to eight upcoming event pages per source, within 31 days, from the first published schedule page. It requires both published InStock status and usable ticket availability. Searches share a two-minute cache; Check & continue rechecks with a maximum 15-second cache. Source failures and stale data are explicit. Prices may depend on trials, ages or packages; missing prices remain unknown. Final availability and eligibility are determined by the provider.
 
-For the merchant recovery flow:
+These businesses are **not GhostSlot partners**. Real bookings and payments stay on Bookwhen. Public openings are not necessarily cancellations, and external bookings do not generate GhostSlot fees or recovery metrics. No generated photos represent these real businesses.
 
-1. In **Business view**, release the cancelled nail appointment and choose its offer price. Three other sample partner openings are already released.
-2. Preview eligible requests. The entire appointment must fit the customer's time window.
-3. In **Customer view**, select a request or create your own.
-4. Review the offer. Use clearly labelled payment simulation, or genuine Stripe-hosted Checkout when a test key is configured.
-5. In Business view, mark the appointment completed. Recovered revenue and the 10% fee update once.
-6. Alternatively, refund an upcoming paid booking. Refunded bookings earn no fee.
-7. Inspect **Stripe integration** for configuration status and the event trail.
+**Marketplace demo** searches fictional partner inventory. Its Our sources panel imports a supplied sample JSON feed, deduplicates repeat imports and protects held/booked inventory. Imported availability becomes stale after 15 minutes. It does not reserve inventory in an external scheduler. Carousell is visibly **not connected**; approved access and a source-specific adapter remain future work.
 
 Businesses and requests in the partner recovery simulation are fictional. Each browser receives an isolated demo workspace. Role switching demonstrates the flow; it is not merchant authentication. No WhatsApp, SMS or email notifications are sent.
 
@@ -85,6 +84,7 @@ Before real-money launch, add merchant authentication, merchant-specific Connect
 ## Source map
 
 - app/page.tsx — merchant/customer flow and dashboards.
+- components/recovery-flow.tsx and app/recovery.css — guided cancellation-to-revenue journey.
 - components/live-search.tsx and app/live.css — real public search, evidence and provider handoff.
 - lib/live.ts and app/api/live-search/route.ts — bounded public-source adapters, availability validation and D1 cache.
 - components/search-experience.tsx and app/search.css — search homepage, results, opening details and feed import.
