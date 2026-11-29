@@ -58,6 +58,8 @@ Customers can turn off alerts without leaving the waitlist, or send **STOP**. ST
 
 ## Background checks
 
-The GitHub job in `.github/workflows/refill.yml` is scheduled about every five minutes and authenticates with short-lived OIDC, not a shared cron secret. Schedules can be delayed. Check **Delivery & background** for the last successful authenticated tick; initial hosted verification is pending. Page visits also reconcile campaign state.
+The GitHub job in `.github/workflows/refill.yml` is scheduled about every five minutes and authenticates with short-lived OIDC, not a shared cron secret. Schedules can be delayed. Check **Delivery & background** for the last successful authenticated tick; a hosted run has verified offer progression without browser reads. Page visits also reconcile campaign state.
 
 This is one shared sender for a hackathon demonstration, not production multi-tenant WhatsApp onboarding. Stripe remains in test mode. The current sample-recovery video does not show WhatsApp or the new business setup.
+
+Hosted background verification: [successful authenticated run](https://github.com/likalight1/ghostslot/actions/runs/46236610383) on 29 November 2026 expired one offer with zero processing errors and no dashboard/customer reads during the check. The workflow is active on a roughly five-minute schedule; this test used its manual dispatch trigger.

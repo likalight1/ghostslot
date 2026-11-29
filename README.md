@@ -4,7 +4,7 @@
 
 GhostSlot lets a business create an empty workspace, add its own services, collect customer waitlist requests and enter cancelled appointments. It matches consented requests for the exact service, business/area, date, time window and budget, offers the opening to one eligible customer at a time, advances after decline or expiry, and stops when someone pays. The business marks the service complete to record recovered booking value.
 
-This is a hackathon prototype with **Stripe test payments only**. Your entered business, services, cancellation records, preferences and in-app offers are persisted. Customers read their own private inbox; this is not merely a sample message preview. No phone/email input is required at signup. Optional WhatsApp uses separate consent and signed inbound pairing; numbers stay server-side and appear masked. **Meta/Twilio adapters and an authenticated background job are implemented, but no sender is configured and live delivery is not verified.** GitHub schedules checks about every five minutes, subject to delay; initial hosted tick verification is pending. Page reads also check expiry. SMS/email, contact import and calendar synchronization are not connected. Creating a workspace does not verify a business identity or complete Stripe Connect onboarding.
+This is a hackathon prototype with **Stripe test payments only**. Your entered business, services, cancellation records, preferences and in-app offers are persisted. Customers read their own private inbox; this is not merely a sample message preview. No phone/email input is required at signup. Optional WhatsApp uses separate consent and signed inbound pairing; numbers stay server-side and appear masked. **Meta/Twilio adapters and an authenticated background job are implemented, but no sender is configured and live delivery is not verified.** GitHub schedules checks about every five minutes, subject to delay; a hosted run has verified offer progression without browser reads. Page reads also check expiry. SMS/email, contact import and calendar synchronization are not connected. Creating a workspace does not verify a business identity or complete Stripe Connect onboarding.
 
 Businesses are the proposed paying customers: **S$20 per business per month, no GhostSlot booking commission**. Five subscribers would produce the first S$100 in monthly subscription revenue. Pricing, willingness to pay and retention are unvalidated; no paying customers or pilots are claimed, and subscription billing is not activated.
 
@@ -40,7 +40,7 @@ The sample business and its supplied opt-in requests are fictional fixtures. The
 | Services and openings | Entered services and cancellation records; no external calendar import |
 | Matching | Exact service, active consented request, business/area, date, time window and budget; late joiners can qualify |
 | Offer sequence | One active offer; decline/expiry moves to the next eligible request on server reads |
-| Scheduling | GitHub job about every five minutes using short-lived OIDC; initial hosted tick verification pending. Runs may be delayed |
+| Scheduling | GitHub job about every five minutes using short-lived OIDC; hosted progression verified without browser reads. Runs may be delayed |
 | Customer inbox | Persisted private offers; optional verified WhatsApp pairing/receipts. Sender setup and live delivery pending; no SMS/email |
 | Checkout | Database-backed reservation, Stripe sandbox Checkout, verified amount/currency/metadata |
 | Payment confirmation | Signed webhooks and server-side return verification; payment stops further offers |
@@ -154,8 +154,10 @@ Built for Hack the Halls: **Your First S$100**.
 
 ## WhatsApp and background status
 
-The offline `scripts/test-whatsapp.mjs` and `scripts/test-background.mjs` suites pass without sending external messages. They cover configuration gating, signed inbound pairing/status callbacks, STOP, deduplication, uncertain sends, background progression and GitHub OIDC checks. Hosted tick verification and live WhatsApp delivery remain pending.
+The offline `scripts/test-whatsapp.mjs` and `scripts/test-background.mjs` suites pass without sending external messages. They cover configuration gating, signed inbound pairing/status callbacks, STOP, deduplication, uncertain sends, background progression and GitHub OIDC checks. Hosted tick verification passed without browser reads. Live WhatsApp delivery remains pending.
 
 Configure `REFILL_SCHEDULER_ENABLED=1` and the trusted `.github/workflows/refill.yml` job. OIDC uses short-lived identity tokens, not a shared cron secret. Check **Delivery & background** for the last successful authenticated tick.
 
 Follow [WHATSAPP-SETUP.md](WHATSAPP-SETUP.md). Provider acceptance or sent status is not proof of delivery; require a verified delivered/read callback. Outside the 24-hour reply window an approved template is required. Customers can disable alerts or send STOP. The current video covers sample recovery only, not WhatsApp or onboarding.
+
+Hosted background verification: [successful authenticated run](https://github.com/likalight1/ghostslot/actions/runs/46236610383) on 29 November 2026 expired one offer with zero processing errors and no dashboard/customer reads during the check. The workflow is active on a roughly five-minute schedule; this test used its manual dispatch trigger.
