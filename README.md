@@ -86,7 +86,7 @@ For hosting, configure secrets on the platform and set `APP_URL` to the deployme
 
 ## Verification and demo checklist
 
-Genuine Stripe Deposit Rescue passed locally: S$20 original test payment, S$80 replacement Checkout, no early original refund, completed service, and refund of the original S$20 payment. The earlier ordinary hosted flow also passed with the customer return blocked, confirming through its signed webhook. Re-run Deposit Rescue against the final deployment and inspect webhook delivery before submission.
+Genuine Stripe Deposit Rescue passed locally and on the public site on 29 November 2026 (Singapore): S$20 original test payment, S$80 replacement Checkout, no early original refund, completed service, and refund of the original S$20 payment. The earlier ordinary hosted flow also passed with the customer return blocked, confirming through its signed webhook. Stripe records confirmed that the original deposit was refunded and the replacement was not; repeated completion was idempotent. Public video playback and signed-out access passed. Recheck before submission.
 
 Open the showcase, video, repository and customer links while signed out. Use two browser contexts to verify one opening cannot be purchased twice. Test the simulation fallback and keep the captioned video ready. Confirm that the published video shows the current Deposit Rescue flow.
 
