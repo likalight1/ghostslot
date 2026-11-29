@@ -384,6 +384,93 @@ try {
   completed=await api('complete',{slotId:prepared.slot.id},platform);assert.equal(completed.data.slots[0].rescue.status,'refunded');assert.equal(completed.data.slots[0].rescue.mode,'simulation');assert.equal(originalIntents.size,beforeSim.payments);assert.equal(refunds.size,beforeSim.refunds);
   console.log('PASS: Deposit Rescue fixed test deposit, concurrent/idempotent setup, mode/isolation/privacy guards, completion-only original refund, signed webhook reconciliation, failed/ambiguous retry, and simulation separation.');
   }
+  {
+  const platform={STRIPE_CONNECTED_ACCOUNT_ID:undefined};
+  const offerCall=async(token,decline=false,visitorCookie='')=>{
+    const response=await handle(new Request('https://ghostslot.example/api/offer?token='+token,{method:decline?'POST':'GET',headers:{'Content-Type':'application/json',Origin:'https://ghostslot.example',cookie:visitorCookie},body:decline?JSON.stringify({action:'decline'}):undefined}),{...env,...platform});
+    return {status:response.status,data:await response.json()};
+  };
+  const claimCall=async(slot,offerToken,action,visitorCookie='',extra={})=>{
+    const response=await handle(new Request('https://ghostslot.example/api/claim?token='+slot.share_token+(offerToken?'&offer='+offerToken:''),{method:action?'POST':'GET',headers:{'Content-Type':'application/json',Origin:'https://ghostslot.example',cookie:visitorCookie},body:action?JSON.stringify({action,name:'Jamie',accepted:true,expectedPrice:8000,...extra}):undefined}),{...env,...platform});
+    return {status:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]||''};
+  };
+  const begin=async()=>{const fresh=(await api('reset',{},platform)).data;const started=await api('auto-start',{slotId:fresh.slots[0].id,windowSeconds:20},platform);assert.equal(started.status,200);return started.data.slots[0];};
+  let fresh=(await api('reset',{},platform)).data,opening=fresh.slots[0];
+  for(const patch of [{name:'Wrong area',area:'Bugis'},{name:'Wrong date',date:'2040-01-01'},{name:'Wrong time',start:'18:30'},{name:'Too low',budget:7000}]){
+    const want={...fresh.requests[0],...patch};assert.equal((await api('request',want,platform)).status,200);
+  }
+  assert.equal((await api('auto-start',{slotId:opening.id,windowSeconds:5},platform)).status,400);
+  const starts=await Promise.all([1,2].map(()=>api('auto-start',{slotId:opening.id,windowSeconds:20},platform)));
+  assert.deepEqual(starts.map(x=>x.status),[200,200]);let slot=starts[0].data.slots[0];
+  assert.equal(slot.automation.eligibleCount,2);assert.deepEqual(slot.automation.offers.map(x=>x.name),['Jamie','Maya']);
+  assert.deepEqual(slot.automation.offers.map(x=>x.status),['offered','queued']);
+  const tokens=slot.automation.offers.map(x=>x.token);
+  assert.equal((await api('rescue-start',{slotId:slot.id,mode:'simulation'},platform)).status,409);
+  assert.equal((await api('auto-start',{slotId:slot.id,windowSeconds:60},platform)).data.slots[0].automation.windowSeconds,20);
+  assert.deepEqual((await api('state',undefined,platform)).data.slots[0].automation.offers.map(x=>x.token),tokens,'restart preserves offers and active deadline');
+  assert.equal((await offerCall(tokens[0])).data.claimToken,slot.share_token);
+  assert.equal((await offerCall(tokens[1])).data.claimToken,null);
+  assert.equal((await claimCall(slot,'')).data.offerEligible,false);
+  assert.equal((await claimCall(slot,'','simulate')).status,409);
+  assert.equal((await api('simulate',{slotId:slot.id,requestId:fresh.requests[0].id},platform)).status,409);
+  assert.equal((await offerCall(tokens[0],true)).status,200);
+  assert.equal((await claimCall(slot,tokens[0],'simulate')).status,409);assert.equal((await claimCall(slot,tokens[0])).data.offerEligible,false);
+  assert.equal((await offerCall(tokens[1])).data.claimToken,slot.share_token);
+  await api('auto-pause',{slotId:slot.id},platform);
+  assert.equal((await offerCall(tokens[1])).data.claimToken,null);assert.equal((await claimCall(slot,tokens[1],'simulate')).status,409);
+  const beforeExpiry=sqlite.prepare('SELECT expires_at FROM auto_offers WHERE token=?').get(tokens[1]).expires_at;
+  sqlite.prepare('UPDATE auto_campaigns SET paused_at=? WHERE slot=?').run(Date.now()-10000,slot.id);
+  await api('auto-resume',{slotId:slot.id},platform);
+  assert.ok(sqlite.prepare('SELECT expires_at FROM auto_offers WHERE token=?').get(tokens[1]).expires_at>=beforeExpiry+9900);
+  sqlite.prepare('UPDATE auto_offers SET expires_at=? WHERE token=?').run(Date.now()-1,tokens[1]);
+  assert.equal((await offerCall(tokens[1])).data.claimToken,null);
+  assert.equal((await api('state',undefined,platform)).data.slots[0].automation.status,'exhausted');
+  assert.equal((await claimCall(slot,'','simulate')).status,409,'omitting expired offer cannot bypass exhausted campaign');
+  await api('auto-stop',{slotId:slot.id},platform);assert.equal((await claimCall(slot,'')).data.offerEligible,true);
+
+  slot=await begin();let active=slot.automation.offers[0],next=slot.automation.offers[1];
+  const race=await Promise.all([1,2].map(()=>claimCall(slot,active.token,'simulate')));
+  assert.deepEqual(race.map(x=>x.status).sort(),[200,409]);
+  let current=(await api('state',undefined,platform)).data.slots[0];assert.equal(current.automation.status,'filled');assert.deepEqual(current.automation.offers.map(x=>x.status),['claimed','closed']);
+  assert.equal((await offerCall(next.token)).data.claimToken,null);assert.equal((await claimCall(slot,next.token,'simulate')).status,409);
+  const winner=race.find(x=>x.status===200);assert.equal((await offerCall(active.token,false,winner.cookie)).data.claimToken,slot.share_token);
+
+  // An in-progress Stripe Checkout pauses offer expiry; declining cannot steal its hold.
+  slot=await begin();active=slot.automation.offers[0];next=slot.automation.offers[1];
+  let checkout=await claimCall(slot,active.token,'checkout');assert.equal(checkout.status,200);
+  assert.match(checkoutForm.get('success_url'),new RegExp('offer='+active.token));assert.match(checkoutForm.get('cancel_url'),new RegExp('offer='+active.token));
+  sqlite.prepare('UPDATE auto_offers SET expires_at=? WHERE token=?').run(Date.now()-1,active.token);
+  current=(await api('state',undefined,platform)).data.slots[0];assert.equal(current.status,'holding');assert.deepEqual(current.automation.offers.map(x=>x.status),['offered','queued']);
+  assert.equal((await offerCall(active.token,true,checkout.cookie)).status,409);assert.equal((await offerCall(next.token)).data.claimToken,null);
+  assert.equal((await claimCall(slot,active.token,'cancel',checkout.cookie)).status,200);
+  current=(await api('state',undefined,platform)).data.slots[0];assert.deepEqual(current.automation.offers.map(x=>x.status),['expired','offered']);
+  checkout=await claimCall(slot,next.token,'checkout');assert.equal(checkout.status,200);
+  await api('auto-pause',{slotId:slot.id},platform);
+  const session=[...sessions.values()].at(-1);session.payment_status='paid';session.status='complete';
+  await sendEvent({id:'evt_auto_paid',object:'event',livemode:false,type:'checkout.session.completed',data:{object:session}});
+  current=(await api('state',undefined,platform)).data.slots[0];assert.equal(current.automation.status,'filled');assert.equal(current.automation.offers[1].status,'claimed');
+  assert.equal((await claimCall(slot,next.token,'verify',checkout.cookie,{sessionId:session.id})).status,200,'own return verifies despite expired/paused offer');
+
+  // Stopping never frees an active payment session, but closes queued offers immediately.
+  slot=await begin();active=slot.automation.offers[0];next=slot.automation.offers[1];checkout=await claimCall(slot,active.token,'checkout');
+  current=(await api('auto-stop',{slotId:slot.id},platform)).data.slots[0];assert.equal(current.status,'holding');assert.equal(current.automation.status,'stopped');assert.equal(current.automation.offers[1].status,'closed');
+  assert.equal((await claimCall(slot,'','simulate')).status,409);assert.equal((await offerCall(active.token,true,checkout.cookie)).status,409);
+  await claimCall(slot,active.token,'cancel',checkout.cookie);current=(await api('state',undefined,platform)).data.slots[0];assert.equal(current.automation.offers[0].status,'closed');assert.equal(current.status,'released');
+
+  fresh=(await api('reset',{},platform)).data;opening=fresh.slots[0];
+  const mixed=await Promise.all([api('auto-start',{slotId:opening.id,windowSeconds:20},platform),api('rescue-start',{slotId:opening.id,mode:'simulation'},platform)]);
+  const hasAuto=sqlite.prepare('SELECT slot FROM auto_campaigns WHERE slot=?').get(opening.id),hasRescue=sqlite.prepare('SELECT slot FROM deposit_rescues WHERE slot=?').get(opening.id);
+  assert.notEqual(Boolean(hasAuto),Boolean(hasRescue),'concurrent start cannot create mixed flows');assert.ok(mixed.some(x=>x.status===409));
+  fresh=(await api('reset',{},platform)).data;opening=fresh.slots[0];await api('release',{slotId:opening.id,price:8000},platform);
+  beforeRun=async(sql,args)=>{
+    if(!sql.startsWith("UPDATE slots SET status='holding'")||args[4]!==opening.id)return;
+    beforeRun=undefined;
+    assert.equal((await api('auto-start',{slotId:opening.id,windowSeconds:20},platform)).status,200);
+  };
+  assert.equal((await api('simulate',{slotId:opening.id,requestId:fresh.requests[0].id},platform)).status,409,'a campaign started after legacy validation still blocks its atomic claim');
+  assert.equal(beforeRun,undefined);assert.equal((await api('state',undefined,platform)).data.slots[0].status,'released');
+  console.log('PASS: automatic matching, sequential expiry/decline, pause/resume/stop, stale and omitted-offer protection, atomic claims, Checkout hold ownership, paid stop, durable restart and rescue exclusion.');
+  }
   console.log('PASS: Stripe transport fixtures, atomic holds, amount verification, signed webhook replay, Connect fee/refund parameters, failure rollback, cancellation, completion accounting. Real Stripe credentials still required for an end-to-end Checkout test.');
 } finally {
   globalThis.fetch = originalFetch;

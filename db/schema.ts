@@ -8,6 +8,15 @@ export const depositRescues = sqliteTable('deposit_rescues', {
  payment: text('payment'), refund: text('refund'), refundAttempt: integer('refund_attempt').notNull().default(0),
  created: integer('created').notNull(),
 });
+export const autoCampaigns = sqliteTable('auto_campaigns', {
+ slot:text('slot').primaryKey(),status:text('status').notNull(),windowSeconds:integer('window_seconds').notNull(),
+ pausedAt:integer('paused_at'),created:integer('created').notNull(),
+});
+export const autoOffers = sqliteTable('auto_offers', {
+ id:text('id').primaryKey(),slot:text('slot').notNull(),request:text('request').notNull(),name:text('name').notNull(),
+ position:integer('position').notNull(),status:text('status').notNull(),token:text('token').notNull().unique(),
+ expiresAt:integer('expires_at'),reason:text('reason'),hold:text('hold'),
+},table=>[uniqueIndex('auto_offer_request_identity').on(table.slot,table.request)]);
 export const slots = sqliteTable('slots', {
  id: text('id').primaryKey(), demo: text('demo').notNull(), business: text('business').notNull(),
  service: text('service').notNull(), category: text('category').notNull(), area: text('area').notNull(),

@@ -43,6 +43,13 @@
       "when": 1795923174187,
       "tag": "0005_dapper_thundra",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795925051644,
+      "tag": "0006_unknown_glorian",
+      "breakpoints": true
     }
   ]
 }

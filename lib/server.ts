@@ -1,5 +1,5 @@
 import Stripe from 'stripe';
-import { sampleSlots, tomorrow, categories, areas, matches, fee, type Slot, type Want, type DepositRescue, type RescueStatus } from './model';
+import { sampleSlots, tomorrow, categories, areas, matches, fee, type Slot, type Want, type DepositRescue, type RescueStatus, type Automation, type AutoOffer } from './model';
 
 type Env={DB?:D1Database;STRIPE_SECRET_KEY?:string;STRIPE_WEBHOOK_SECRET?:string;STRIPE_CONNECTED_ACCOUNT_ID?:string;APP_URL?:string};
 const json=(data:unknown,status=200,headers:Record<string,string>={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...headers}});
@@ -10,13 +10,76 @@ function db(env:Env){if(!env.DB)throw new Error('Database not configured. Apply 
 async function log(env:Env,demo:string,label:string,slot:string|null=null,eventId=id()){await db(env).prepare('INSERT OR IGNORE INTO events (id,demo,slot,label,at) VALUES (?,?,?,?,?)').bind(eventId,demo,slot,label,Date.now()).run();}
 async function seed(env:Env){const demo=id(),date=tomorrow(),database=db(env);const statements=[database.prepare('INSERT INTO demos (id,created) VALUES (?,?)').bind(demo,Date.now())];
  for(const sample of sampleSlots){const slot=id();statements.push(database.prepare('INSERT INTO slots (id,demo,business,service,category,area,date,time,duration,price,original,status,connected) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)').bind(slot,demo,sample.business,sample.service,sample.category,sample.area,date,sample.time,sample.duration,sample.price,sample.price,sample.category==='Nails'?'cancelled':'released'));}
- const people=[['Jamie','Nails','Tanjong Pagar','17:00','20:00',9000],['Maya','Nails','Tanjong Pagar','17:30','20:00',7500],['Alex','Hair','Tanjong Pagar','17:00','20:00',7500],['Daniel','Hair','Tanjong Pagar','17:00','19:00',6500],['Priya','Massage','Orchard','18:00','21:00',11000],['Nora','Massage','Orchard','18:00','21:00',9000],['Chloe','Fitness','Bugis','18:00','20:00',5000],['Aaron','Fitness','Bugis','18:00','20:00',4000]];
+ const people=[['Jamie','Nails','Tanjong Pagar','17:00','20:00',9000],['Maya','Nails','Tanjong Pagar','17:30','20:00',9000],['Alex','Hair','Tanjong Pagar','17:00','20:00',7500],['Daniel','Hair','Tanjong Pagar','17:00','19:00',6500],['Priya','Massage','Orchard','18:00','21:00',11000],['Nora','Massage','Orchard','18:00','21:00',9000],['Chloe','Fitness','Bugis','18:00','20:00',5000],['Aaron','Fitness','Bugis','18:00','20:00',4000]];
  for(const [name,category,area,start,end,budget] of people)statements.push(database.prepare('INSERT INTO requests (id,demo,name,category,area,date,start,end,budget) VALUES (?,?,?,?,?,?,?,?,?)').bind(id(),demo,name,category,area,date,start,end,budget));
  await database.batch(statements);await log(env,demo,'Fresh demo created · 4 fictional businesses, 8 sample requests');return demo;
 }
 function cookie(request:Request){const token=request.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('ghostslot_demo='))?.split('=')[1];return token&&/^[a-f0-9-]{36}$/.test(token)?token:null;}
 async function session(request:Request,env:Env){let demo=cookie(request);if(demo&&!await db(env).prepare('SELECT id FROM demos WHERE id=?').bind(demo).first())demo=null;return demo;}
 async function slotFor(env:Env,demo:string,slotId:string){return await db(env).prepare('SELECT * FROM slots WHERE id=? AND demo=?').bind(slotId,demo).first<Slot>();}
+type CampaignRow={slot:string;status:Automation['status'];window_seconds:number;paused_at:number|null;created:number};
+type OfferRow={id:string;slot:string;request:string;name:string;position:number;status:AutoOffer['status'];token:string;expires_at:number|null;reason:string|null;hold:string|null};
+const campaignFor=(env:Env,slot:string)=>db(env).prepare('SELECT * FROM auto_campaigns WHERE slot=?').bind(slot).first<CampaignRow>();
+const offersFor=async(env:Env,slot:string)=>(await db(env).prepare('SELECT * FROM auto_offers WHERE slot=? ORDER BY position').bind(slot).all<OfferRow>()).results;
+// Demo scheduler: reads advance durable offers. No messages or background jobs are sent.
+async function advanceAuto(env:Env,slot:Slot){
+ const campaign=await campaignFor(env,slot.id);if(!campaign)return;
+ if(['paid','completed','refund_pending','refunded'].includes(slot.status)){
+  await db(env).batch([
+   db(env).prepare("UPDATE auto_campaigns SET status='filled',paused_at=NULL WHERE slot=?").bind(slot.id),
+   db(env).prepare("UPDATE auto_offers SET status='claimed',reason='Payment confirmed',expires_at=NULL WHERE slot=? AND hold=? AND status='offered'").bind(slot.id,slot.hold),
+   db(env).prepare("UPDATE auto_offers SET status='closed',reason='Appointment filled',expires_at=NULL WHERE slot=? AND status IN ('queued','offered')").bind(slot.id),
+  ]);return;
+ }
+ if(slot.status==='holding'){
+  if(campaign.status==='stopped')await db(env).prepare("UPDATE auto_offers SET status='closed',reason='Campaign stopped',expires_at=NULL WHERE slot=? AND status='queued'").bind(slot.id).run();
+  return; // Checkout owns the inventory; its timeout is authoritative.
+ }
+ if(campaign.status==='stopped'){
+  await db(env).prepare("UPDATE auto_offers SET status='closed',reason='Campaign stopped',expires_at=NULL WHERE slot=? AND status IN ('queued','offered')").bind(slot.id).run();return;
+ }
+ if(campaign.status!=='running'||slot.status!=='released')return;
+ const now=Date.now();
+ await db(env).prepare("UPDATE auto_offers SET status='expired',reason='Offer window elapsed',expires_at=NULL WHERE slot=? AND status='offered' AND expires_at<=? AND EXISTS (SELECT 1 FROM slots WHERE id=? AND status='released') AND EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=? AND status='running')").bind(slot.id,now,slot.id,slot.id).run();
+ await db(env).prepare("UPDATE auto_offers SET status='offered',reason='Demo offer ready; no message sent',expires_at=? WHERE id=(SELECT id FROM auto_offers WHERE slot=? AND status='queued' ORDER BY position LIMIT 1) AND NOT EXISTS (SELECT 1 FROM auto_offers WHERE slot=? AND status='offered') AND EXISTS (SELECT 1 FROM slots WHERE id=? AND status='released') AND EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=? AND status='running')").bind(now+campaign.window_seconds*1000,slot.id,slot.id,slot.id,slot.id).run();
+ await db(env).prepare("UPDATE auto_campaigns SET status='exhausted' WHERE slot=? AND status='running' AND NOT EXISTS (SELECT 1 FROM auto_offers WHERE slot=? AND status IN ('queued','offered')) AND EXISTS (SELECT 1 FROM slots WHERE id=? AND status='released')").bind(slot.id,slot.id,slot.id).run();
+}
+async function automationView(env:Env,slot:string):Promise<Automation|null>{const campaign=await campaignFor(env,slot);if(!campaign)return null;const offers=await offersFor(env,slot);return {status:campaign.status,windowSeconds:campaign.window_seconds,eligibleCount:offers.length,offers:offers.map(x=>({id:x.id,name:x.name,status:x.status,token:x.token,expiresAt:x.expires_at,reason:x.reason}))};}
+async function startAuto(env:Env,slot:Slot,seconds:unknown){
+ if(![20,60,300].includes(Number(seconds)))return json({error:'Choose a 20, 60 or 300 second demo offer window.'},400);
+ if(await rescueFor(env,slot.id))return json({error:'Automatic refill and Deposit Rescue use separate demo appointments. Reset to switch.'},409);
+ const existing=await campaignFor(env,slot.id);if(existing)return json({...await snapshot(env,slot.demo),notice:'This automatic refill already exists; no duplicate offers were created.'});
+ if(slot.source!=='partner'||!['cancelled','released'].includes(slot.status)||new Date(slot.date+'T'+slot.time+':00+08:00').getTime()<=Date.now())return json({error:'Start with an available future fictional partner cancellation.'},409);
+ const wants=(await db(env).prepare('SELECT * FROM requests WHERE demo=? ORDER BY rowid').bind(slot.demo).all<Want>()).results.filter(w=>matches(slot,w));
+ await db(env).batch([
+  db(env).prepare("INSERT OR IGNORE INTO auto_campaigns (slot,status,window_seconds,created) SELECT id,'running',?,? FROM slots WHERE id=? AND price=? AND status IN ('cancelled','released') AND NOT EXISTS (SELECT 1 FROM deposit_rescues WHERE slot=slots.id)").bind(Number(seconds),Date.now(),slot.id,slot.price),
+  ...wants.map((w,position)=>db(env).prepare("INSERT OR IGNORE INTO auto_offers (id,slot,request,name,position,status,token) SELECT ?,?,?,?,?, 'queued',? WHERE EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=?)").bind(id(),slot.id,w.id,w.name,position,id(),slot.id)),
+  db(env).prepare("UPDATE slots SET status='released' WHERE id=? AND status='cancelled' AND EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=slots.id)").bind(slot.id),
+ ]);
+ if(!await campaignFor(env,slot.id))return json({error:'This appointment changed before automatic refill could start.'},409);
+ await ensureLink(env,slot.id);await log(env,slot.demo,'Automatic refill started · opted-in demo contacts only · no messages sent',slot.id);
+ return json({...await snapshot(env,slot.demo),notice:'Matching demo contacts queued. Offers advance when these pages refresh; no real messages are sent.'});
+}
+async function publicOffer(request:Request,env:Env){
+ const token=new URL(request.url).searchParams.get('token')||'';
+ if(!/^[a-f0-9-]{36}$/.test(token))return json({error:'This offer link is invalid.'},404);
+ let offer=await db(env).prepare('SELECT * FROM auto_offers WHERE token=?').bind(token).first<OfferRow>();if(!offer)return json({error:'This offer could not be found.'},404);
+ let slot=await db(env).prepare('SELECT * FROM slots WHERE id=?').bind(offer.slot).first<Slot>();if(!slot)return json({error:'This appointment could not be found.'},404);
+ await refreshHold(env,slot);slot=(await slotFor(env,slot.demo,slot.id))!;await advanceAuto(env,slot);
+ if(request.method==='POST'){
+  if(!request.headers.get('content-type')?.includes('application/json'))return json({error:'JSON is required'},415);
+  const raw=await request.text();if(raw.length>1000)return json({error:'Request too large'},413);let body:any;try{body=JSON.parse(raw);}catch{return json({error:'Invalid JSON'},400);}
+  if(body.action!=='decline')return json({error:'Only declining this offer is supported.'},400);
+  const changed=await db(env).prepare("UPDATE auto_offers SET status='declined',reason='Customer declined',expires_at=NULL WHERE token=? AND status='offered' AND EXISTS (SELECT 1 FROM slots WHERE id=? AND status='released') AND EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=? AND status='running')").bind(token,slot.id,slot.id).run();
+  if(!changed.meta.changes)return json({error:'This offer is no longer active, or Checkout is in progress.'},409);
+  await advanceAuto(env,(await slotFor(env,slot.demo,slot.id))!);
+ }else if(request.method!=='GET')return json({error:'Not found'},404);
+ offer=(await db(env).prepare('SELECT * FROM auto_offers WHERE token=?').bind(token).first<OfferRow>())!;slot=(await slotFor(env,slot.demo,slot.id))!;
+ const campaign=(await campaignFor(env,slot.id))!,own=Boolean(slot.hold&&slot.hold===offer.hold&&slot.hold===claimCookie(request));
+ const active=campaign.status==='running'&&offer.status==='offered'&&slot.status==='released'&&Boolean(offer.expires_at&&offer.expires_at>Date.now());
+ const link=active||own?await db(env).prepare('SELECT token FROM slot_links WHERE slot=?').bind(slot.id).first<{token:string}>():null;
+ return json({slot:publicSlot(slot),offer:{name:offer.name,status:offer.status,expiresAt:offer.expires_at,reason:offer.reason},claimToken:link?.token||null,stripeReady:ready(env),automationStatus:campaign.status,ownBooking:own,checkoutPending:slot.status==='holding'});
+}
 type RescueRow={slot:string;customer_token:string;deposit:number;mode:'stripe_test'|'simulation';status:RescueStatus;payment:string|null;refund:string|null;refund_attempt:number;created:number};
 const rescueFor=(env:Env,slot:string)=>db(env).prepare('SELECT * FROM deposit_rescues WHERE slot=?').bind(slot).first<RescueRow>();
 function rescueView(rescue:RescueRow):DepositRescue{return {deposit:rescue.deposit,mode:rescue.mode,status:rescue.status,customerToken:rescue.customer_token,refundStatus:rescue.status==='refunded'?'succeeded':rescue.status==='refund_pending'?'pending':rescue.status==='refund_failed'?'failed':'not_requested'};}
@@ -63,12 +126,13 @@ async function settleRescue(env:Env,slot:Slot,retry=false){
  }
 }
 async function startRescue(env:Env,slot:Slot,mode:unknown){
+ if(await campaignFor(env,slot.id))return json({error:'Deposit Rescue is optional and needs a separate appointment from automatic refill. Reset to switch.'},409);
  if(mode!=='stripe_test'&&mode!=='simulation')return json({error:'Choose Stripe test or simulation for this deposit rescue.'},400);
  if(mode==='stripe_test'&&(!ready(env)||env.STRIPE_CONNECTED_ACCOUNT_ID))return json({error:env.STRIPE_CONNECTED_ACCOUNT_ID?'Deposit Rescue currently requires platform-only test payments; connected-account routing is not supported.':'Configure Stripe test mode, or start a simulation rescue.'},409);
  if(slot.source!=='partner'||slot.price<2000||new Date(slot.date+'T'+slot.time+':00+08:00').getTime()<=Date.now())return json({error:'Use a future fictional partner cancellation worth at least S$20.'},409);
  let rescue=await rescueFor(env,slot.id);
  if(!rescue){
-  await db(env).prepare("INSERT OR IGNORE INTO deposit_rescues (slot,customer_token,deposit,mode,status,refund_attempt,created) SELECT id,?,2000,?,'setup_pending',0,? FROM slots WHERE id=? AND status='cancelled' AND source='partner'").bind(id(),mode,Date.now(),slot.id).run();
+  await db(env).prepare("INSERT OR IGNORE INTO deposit_rescues (slot,customer_token,deposit,mode,status,refund_attempt,created) SELECT id,?,2000,?,'setup_pending',0,? FROM slots WHERE id=? AND status='cancelled' AND source='partner' AND NOT EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=slots.id)").bind(id(),mode,Date.now(),slot.id).run();
   rescue=await rescueFor(env,slot.id);
  }
  if(!rescue)return json({error:'Start Deposit Rescue on a cancelled sample appointment.'},409);
@@ -112,6 +176,7 @@ async function fulfill(env:Env,cs:Stripe.Checkout.Session,eventId?:string){if(cs
  const payment=typeof cs.payment_intent==='string'?cs.payment_intent:cs.payment_intent?.id||null;
  const updated=await db(env).prepare("UPDATE slots SET status='paid', payment=?, hold_until=NULL WHERE id=? AND status='holding' AND hold=?").bind(payment,row.id,row.hold).run();
  if(updated.meta.changes)await log(env,row.demo,'Stripe confirmed payment · booking secured',row.id,eventId);
+ if(updated.meta.changes)await advanceAuto(env,(await slotFor(env,row.demo,row.id))!);
  return ['paid','completed','refund_pending','refunded'].includes(row.status)||Boolean(updated.meta.changes);
 }
 async function refreshHold(env:Env,row:Slot){if(row.status!=='holding'||!row.hold_until||row.hold_until>Date.now())return;
@@ -125,12 +190,13 @@ async function applyRefund(env:Env,row:Slot,refund:Stripe.Refund){
 async function refreshRefund(env:Env,row:Slot){
  if(row.status==='refund_pending'&&row.mode==='stripe_test'&&row.refund)await applyRefund(env,row,await stripe(env).refunds.retrieve(row.refund));
 }
-async function snapshot(env:Env,demo:string){let rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;for(const row of rows){await refreshHold(env,row);await refreshRefund(env,row);await settleRescue(env,row);}rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;
+async function snapshot(env:Env,demo:string){let rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;for(const row of rows){await refreshHold(env,row);await refreshRefund(env,row);await settleRescue(env,row);await advanceAuto(env,(await slotFor(env,demo,row.id))!);}rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;
  const requests=(await db(env).prepare('SELECT * FROM requests WHERE demo=? ORDER BY rowid').bind(demo).all<Want>()).results;
  const events=(await db(env).prepare('SELECT id,label,at,slot FROM events WHERE demo=? ORDER BY at DESC, rowid DESC LIMIT 25').bind(demo).all()).results;
  const links=(await db(env).prepare('SELECT slot,token FROM slot_links WHERE slot IN (SELECT id FROM slots WHERE demo=?)').bind(demo).all<{slot:string;token:string}>()).results;
  const rescues=(await db(env).prepare('SELECT * FROM deposit_rescues WHERE slot IN (SELECT id FROM slots WHERE demo=?)').bind(demo).all<RescueRow>()).results;
- return {slots:rows.map(({hold,checkout,payment,refund,...row})=>{const rescue=rescues.find(x=>x.slot===row.id);return {...row,checkoutPending:Boolean(checkout),share_token:links.find(x=>x.slot===row.id)?.token||null,rescue:rescue?rescueView(rescue):null};}),requests,events,stripeReady:ready(env),connectReady:Boolean(env.STRIPE_CONNECTED_ACCOUNT_ID),webhookReady:Boolean(env.STRIPE_WEBHOOK_SECRET)};
+ const automations=await Promise.all(rows.map(row=>automationView(env,row.id)));
+ return {slots:rows.map(({hold,checkout,payment,refund,...row},index)=>{const rescue=rescues.find(x=>x.slot===row.id);return {...row,checkoutPending:Boolean(checkout),share_token:links.find(x=>x.slot===row.id)?.token||null,rescue:rescue?rescueView(rescue):null,automation:automations[index]};}),requests,events,stripeReady:ready(env),connectReady:Boolean(env.STRIPE_CONNECTED_ACCOUNT_ID),webhookReady:Boolean(env.STRIPE_WEBHOOK_SECRET)};
 }
 async function webhook(request:Request,env:Env){if(!ready(env)||!env.STRIPE_WEBHOOK_SECRET)return json({error:'Webhook not configured'},503);let event:Stripe.Event;try{event=await stripe(env).webhooks.constructEventAsync(await request.text(),request.headers.get('stripe-signature')||'',env.STRIPE_WEBHOOK_SECRET,undefined,Stripe.createSubtleCryptoProvider());}catch{return json({error:'Invalid Stripe signature'},400);}if(event.livemode)return json({error:'Live events are not accepted by this demo'},400);
  if(await db(env).prepare('SELECT id FROM events WHERE id=?').bind(event.id).first())return json({received:true,duplicate:true});
@@ -147,8 +213,13 @@ async function publicClaim(request:Request,env:Env){
  let row=await db(env).prepare('SELECT slots.* FROM slots JOIN slot_links ON slot_links.slot=slots.id WHERE slot_links.token=?').bind(token).first<Slot>();
  if(!row)return json({error:'This slot link could not be found.'},404);
  await refreshHold(env,row);await refreshRefund(env,row);row=(await slotFor(env,row.demo,row.id))!;
+ await advanceAuto(env,row);
  const rescue=await rescueFor(env,row.id);
- const reply=(slot:Slot,extra:Record<string,unknown>={},headers:Record<string,string>={})=>json({slot:publicSlot(slot),expired:new Date(slot.date+'T'+slot.time+':00+08:00').getTime()<=Date.now(),ownBooking:Boolean(slot.hold&&slot.hold===claimCookie(request)),stripeReady:ready(env),mode:slot.hold===claimCookie(request)?slot.mode:null,rescueRequiresStripe:rescue?.mode==='stripe_test',...extra},200,headers);
+ const campaign=await campaignFor(env,row.id),offerToken=url.searchParams.get('offer')||'';
+ const offer=offerToken?await db(env).prepare('SELECT * FROM auto_offers WHERE token=? AND slot=?').bind(offerToken,row.id).first<OfferRow>():null;
+ const offerActive=Boolean(offer&&campaign?.status==='running'&&offer.status==='offered'&&offer.expires_at&&offer.expires_at>Date.now());
+ const requiresOffer=Boolean(campaign&&campaign.status!=='stopped');
+ const reply=(slot:Slot,extra:Record<string,unknown>={},headers:Record<string,string>={})=>json({slot:publicSlot(slot),expired:new Date(slot.date+'T'+slot.time+':00+08:00').getTime()<=Date.now(),ownBooking:Boolean(slot.hold&&slot.hold===claimCookie(request)),stripeReady:ready(env),mode:slot.hold===claimCookie(request)?slot.mode:null,rescueRequiresStripe:rescue?.mode==='stripe_test',automationRequiresOffer:requiresOffer,offerActive,offerEligible:offerToken?offerActive:!requiresOffer,offerStatus:offer?.status||null,...extra},200,headers);
  if(request.method==='GET')return reply(row);
  if(request.method!=='POST')return json({error:'Not found'},404);
  if(!request.headers.get('content-type')?.includes('application/json'))return json({error:'JSON is required'},415);
@@ -168,6 +239,7 @@ async function publicClaim(request:Request,env:Env){
   return reply((await slotFor(env,row.demo,row.id))!,{notice:cs.payment_status==='paid'?'Test payment verified.':body.action==='cancel'?'Checkout cancelled. No payment confirmed.':'Payment has not been confirmed yet.'});
  }
  if(!['simulate','checkout','decline'].includes(body.action))return json({error:'Unsupported action'},400);
+ if((offerToken&&!offerActive)||(requiresOffer&&!offerActive))return json({error:'This invitation is no longer active. Use the current customer offer link.'},409);
  if(rescue&&['setup_pending','setup_failed'].includes(rescue.status))return json({error:'The business must finish setting up this deposit rescue first.'},409);
  if(rescue?.mode==='stripe_test'&&(body.action==='simulate'||(body.action==='checkout'&&env.STRIPE_CONNECTED_ACCOUNT_ID)))return json({error:'This deposit rescue requires a genuine platform Stripe test payment; simulation and connected-account payments cannot claim it.'},409);
  if(new Date(row.date+'T'+row.time+':00+08:00').getTime()<=Date.now())return json({error:'This appointment has passed.'},409);
@@ -178,16 +250,19 @@ async function publicClaim(request:Request,env:Env){
  if(body.action==='checkout'&&!ready(env))return json({error:'Stripe test Checkout needs an account key. Use simulation.'},503);
  if(body.action==='decline')return reply(row,{notice:'Simulated card declined. The slot is still available; no booking or fee was created.'});
  const hold=id(),mode=body.action==='checkout'?'stripe_test':'simulation';
- const locked=await db(env).prepare("UPDATE slots SET status='holding',hold=?,hold_until=?,customer=?,mode=? WHERE id=? AND status='released'").bind(hold,Date.now()+31*60000,body.name.trim(),mode,row.id).run();
+ const claimSql="UPDATE slots SET status='holding',hold=?,hold_until=?,customer=?,mode=? WHERE id=? AND status='released'";
+ const locked=offer?await db(env).prepare(claimSql+" AND EXISTS (SELECT 1 FROM auto_offers JOIN auto_campaigns ON auto_campaigns.slot=auto_offers.slot WHERE auto_offers.slot=slots.id AND auto_offers.token=? AND auto_offers.status='offered' AND auto_offers.expires_at>? AND auto_campaigns.status='running')").bind(hold,Date.now()+31*60000,body.name.trim(),mode,row.id,offerToken,Date.now()).run():await db(env).prepare(claimSql+" AND NOT EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=slots.id AND status<>'stopped')").bind(hold,Date.now()+31*60000,body.name.trim(),mode,row.id).run();
  if(!locked.meta.changes)return json({error:'Another customer just claimed this slot.'},409);
+ if(offer)await db(env).prepare("UPDATE auto_offers SET hold=? WHERE id=? AND status='offered'").bind(hold,offer.id).run();
  const headers={'Set-Cookie':`ghostslot_claim=${hold}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${url.protocol==='https:'?'; Secure':''}`};
  if(body.action==='simulate'){
   await db(env).prepare("UPDATE slots SET status='paid',hold_until=NULL WHERE id=? AND hold=? AND status='holding'").bind(row.id,hold).run();
   await log(env,row.demo,'Simulation: shared slot link claimed · payment confirmed',row.id);
+  await advanceAuto(env,(await slotFor(env,row.demo,row.id))!);
   return reply((await slotFor(env,row.demo,row.id))!,{ownBooking:true,mode:'simulation',notice:'Simulated payment successful. Your demo booking is confirmed.'},headers);
  }
  try{
-  const origin=env.APP_URL||url.origin,base=`${origin}/claim?token=${token}`,destination=env.STRIPE_CONNECTED_ACCOUNT_ID;
+  const origin=env.APP_URL||url.origin,base=`${origin}/claim?token=${token}${offerToken?'&offer='+encodeURIComponent(offerToken):''}`,destination=env.STRIPE_CONNECTED_ACCOUNT_ID;
   const cs=await stripe(env).checkout.sessions.create({mode:'payment',allowed_payment_method_types:['card'],line_items:[{quantity:1,price_data:{currency:'sgd',unit_amount:row.price,product_data:{name:`${row.service} at ${row.business}`,description:`${row.date} · ${row.time} SGT · shared slot link · test booking`}}}],client_reference_id:row.id,metadata:{ghostslot_demo:row.demo,slot_id:row.id,hold_id:hold},payment_intent_data:{metadata:{ghostslot_demo:row.demo,slot_id:row.id},...(destination?{transfer_data:{destination}}:{})},expires_at:Math.floor(Date.now()/1000)+30*60,success_url:`${base}&checkout=success&session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${base}&checkout=cancel`},{idempotencyKey:hold});
   await db(env).prepare('UPDATE slots SET checkout=?,connected=? WHERE id=? AND hold=?').bind(cs.id,destination?1:0,row.id,hold).run();
   await log(env,row.demo,'Shared slot link opened Stripe Checkout · payment pending',row.id);
@@ -200,6 +275,7 @@ export async function handle(request:Request,env:Env){try{const url=new URL(requ
  if(request.method==='POST'&&request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Origin not allowed'},403);
  if(path==='claim')return await publicClaim(request,env);
  if(path==='rescue')return await publicRescue(request,env);
+ if(path==='offer')return await publicOffer(request,env);
  let demo=await session(request,env);
  if(path==='state'&&request.method==='GET'){const fresh=!demo;demo=demo||await seed(env);return json(await snapshot(env,demo),200,fresh?{'Set-Cookie':`ghostslot_demo=${demo}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${url.protocol==='https:'?'; Secure':''}`}:{ });}
  if(!demo)return json({error:'Open GhostSlot to start your demo.'},401);
@@ -225,6 +301,19 @@ export async function handle(request:Request,env:Env){try{const url=new URL(requ
  }
  const row=path==='verify'?await db(env).prepare('SELECT * FROM slots WHERE checkout=? AND demo=?').bind(String(body.sessionId||''),demo).first<Slot>():await slotFor(env,demo,String(body.slotId||''));if(!row)return json({error:'Slot not found in this demo.'},404);
  const rescue=await rescueFor(env,row.id);
+ const campaign=await campaignFor(env,row.id);
+ if(path==='auto-start')return await startAuto(env,row,body.windowSeconds);
+ if(['auto-pause','auto-resume','auto-stop'].includes(path)){
+  if(!campaign)return json({error:'Start automatic refill first.'},409);
+  if(path==='auto-pause')await db(env).prepare("UPDATE auto_campaigns SET status='paused',paused_at=? WHERE slot=? AND status='running'").bind(Date.now(),row.id).run();
+  if(path==='auto-resume'&&campaign.status==='paused')await db(env).batch([
+   db(env).prepare("UPDATE auto_offers SET expires_at=expires_at+? WHERE slot=? AND status='offered' AND EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=? AND status='paused' AND paused_at=?)").bind(Math.max(0,Date.now()-(campaign.paused_at||Date.now())),row.id,row.id,campaign.paused_at),
+   db(env).prepare("UPDATE auto_campaigns SET status='running',paused_at=NULL WHERE slot=? AND status='paused' AND paused_at=?").bind(row.id,campaign.paused_at),
+  ]);
+  if(path==='auto-stop')await db(env).prepare("UPDATE auto_campaigns SET status='stopped',paused_at=NULL WHERE slot=? AND status IN ('running','paused','exhausted')").bind(row.id).run();
+  return json({...await snapshot(env,demo),notice:'Demo automation updated. Any Checkout already in progress can still finish; no further offers are sent.'});
+ }
+ if(campaign&&campaign.status!=='stopped'&&['release','withdraw','checkout','simulate'].includes(path))return json({error:'Use the active customer offer while automatic refill is running, or stop the campaign first.'},409);
  if(path==='rescue-start')return await startRescue(env,row,body.mode);
  if(path==='rescue-retry'){
   if(!rescue||row.status!=='completed'||!['refund_failed','refund_pending'].includes(rescue.status))return json({error:'Only a completed replacement with an outstanding deposit refund can be retried.'},409);
@@ -234,13 +323,13 @@ export async function handle(request:Request,env:Env){try{const url=new URL(requ
  if(rescue&&['release','checkout','simulate'].includes(path)&&['setup_pending','setup_failed'].includes(rescue.status))return json({error:'Finish the original deposit setup before releasing or claiming this slot.'},409);
  if(rescue&&path==='release'&&Number(body.price)<rescue.deposit)return json({error:'A rescued appointment must cover the original S$20 deposit.'},400);
  if(rescue?.mode==='stripe_test'&&(path==='simulate'||(path==='checkout'&&env.STRIPE_CONNECTED_ACCOUNT_ID)))return json({error:'This deposit rescue requires a genuine platform Stripe test replacement payment.'},409);
- if(path==='release'){if(row.status!=='cancelled')return json({error:'This slot has already been released.'},409);const price=Number(body.price);if(!Number.isInteger(price)||price<1000||price>50000)return json({error:'Set a price between S$10 and S$500.'},400);await db(env).prepare("UPDATE slots SET status='released',price=? WHERE id=? AND status='cancelled'").bind(price,row.id).run();await ensureLink(env,row.id);await log(env,demo,'Slot link created · ready to share on WhatsApp · '+row.business,row.id);}
+ if(path==='release'){if(row.status!=='cancelled')return json({error:'This slot has already been released.'},409);const price=Number(body.price);if(!Number.isInteger(price)||price<1000||price>50000)return json({error:'Set a price between S$10 and S$500.'},400);const changed=await db(env).prepare("UPDATE slots SET status='released',price=? WHERE id=? AND status='cancelled' AND NOT EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=slots.id AND status<>'stopped')").bind(price,row.id).run();if(!changed.meta.changes)return json({error:'This appointment changed. Refresh before editing it.'},409);await ensureLink(env,row.id);await log(env,demo,'Slot link created · ready to share on WhatsApp · '+row.business,row.id);}
  else if(path==='share'){if(row.status!=='released')return json({error:'Release this slot before creating a link.'},409);await ensureLink(env,row.id);await log(env,demo,'Slot link ready · no WhatsApp message sent',row.id);}
- else if(path==='withdraw'){if(row.status!=='released')return json({error:'Only an unbooked slot can be withdrawn.'},409);await db(env).prepare("UPDATE slots SET status='cancelled' WHERE id=? AND status='released'").bind(row.id).run();await log(env,demo,'Offer withdrawn · no fee',row.id);}
+ else if(path==='withdraw'){if(row.status!=='released')return json({error:'Only an unbooked slot can be withdrawn.'},409);const changed=await db(env).prepare("UPDATE slots SET status='cancelled' WHERE id=? AND status='released' AND NOT EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=slots.id AND status<>'stopped')").bind(row.id).run();if(!changed.meta.changes)return json({error:'This appointment changed. Stop automatic refill before withdrawing it.'},409);await log(env,demo,'Offer withdrawn · no fee',row.id);}
  else if(path==='checkout'||path==='simulate'){if(row.source==='booking_feed'&&(!row.checked_at||Date.now()-row.checked_at>15*60000))return json({error:'This imported opening needs a fresh availability check. Refresh the sample feed before booking.'},409);if(row.status!=='released')return json({error:'This slot is no longer available. Refresh your matches.'},409);const want=await db(env).prepare('SELECT * FROM requests WHERE id=? AND demo=?').bind(String(body.requestId||''),demo).first<Want>();if(!want||!matches(row,want))return json({error:'This slot does not match the selected request.'},400);
  if(path==='checkout'&&!ready(env))return json({error:'Add your Stripe test secret key to activate hosted Checkout. Simulation remains available.'},503);
  if(path==='simulate'&&body.outcome==='decline'){await log(env,demo,'Simulation: card declined · slot remains available',row.id);return json({...await snapshot(env,demo),notice:'Payment declined. No booking or fee was created.'});}
- const hold=id(),mode=path==='checkout'?'stripe_test':'simulation';const locked=await db(env).prepare("UPDATE slots SET status='holding',hold=?,hold_until=?,customer=?,mode=? WHERE id=? AND status='released'").bind(hold,Date.now()+31*60000,want.name,mode,row.id).run();if(!locked.meta.changes)return json({error:'Someone else just claimed this slot.'},409);
+ const hold=id(),mode=path==='checkout'?'stripe_test':'simulation';const locked=await db(env).prepare("UPDATE slots SET status='holding',hold=?,hold_until=?,customer=?,mode=? WHERE id=? AND status='released' AND NOT EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=slots.id AND status<>'stopped')").bind(hold,Date.now()+31*60000,want.name,mode,row.id).run();if(!locked.meta.changes)return json({error:'Someone else just claimed this slot, or automatic refill started. Refresh to continue.'},409);
  if(path==='simulate'){await db(env).prepare("UPDATE slots SET status='paid',hold_until=NULL WHERE id=? AND hold=? AND status='holding'").bind(row.id,hold).run();await log(env,demo,'Simulation: payment confirmed · '+want.name,row.id);}
  else {let cs:Stripe.Checkout.Session;try{const origin=env.APP_URL||url.origin;const destination=env.STRIPE_CONNECTED_ACCOUNT_ID;cs=await stripe(env).checkout.sessions.create({mode:'payment',allowed_payment_method_types:['card'],line_items:[{quantity:1,price_data:{currency:'sgd',unit_amount:row.price,product_data:{name:`${row.service} at ${row.business}`,description:`${row.date} · ${row.time} SGT · ${row.duration} minutes · Hackathon test booking`}}}],client_reference_id:row.id,metadata:{ghostslot_demo:demo,slot_id:row.id,hold_id:hold},payment_intent_data:{metadata:{ghostslot_demo:demo,slot_id:row.id},...(destination?{transfer_data:{destination}}:{})},expires_at:Math.floor(Date.now()/1000)+30*60,success_url:`${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${origin}/?checkout=cancel&slot=${row.id}`},{idempotencyKey:hold});}catch(error){await db(env).prepare("UPDATE slots SET status='released',hold=NULL,hold_until=NULL,customer=NULL,mode=NULL WHERE id=? AND hold=? AND status='holding'").bind(row.id,hold).run();throw error;}
  await db(env).prepare('UPDATE slots SET checkout=?,connected=? WHERE id=? AND hold=?').bind(cs.id,env.STRIPE_CONNECTED_ACCOUNT_ID?1:0,row.id,hold).run();await log(env,demo,'Stripe Checkout created · slot reserved for 30 minutes',row.id);return json({url:cs.url});}}

@@ -6,81 +6,69 @@ GhostSlot
 
 ## Description · what does it do?
 
-Pass it on. Get it back. GhostSlot gives cancelling customers a reason to help refill an appointment. Alex has an S$20 deposit at stake and shares a replacement booking link with a friend. The friend pays S$80 through Stripe test Checkout. Once the replacement service is completed, GhostSlot refunds Alex's original deposit. The business retains S$80 before costs: S$20 deposit + S$80 replacement − S$20 refund. A private deposit tracker, public claim link and merchant dashboard make every step visible. Try it across two browsers: one opening, one replacement, no premature deposit refund. Businesses are the proposed paying customers at S$20/month; five subscribers would earn our first S$100. Pricing is unvalidated. Appointments and customers are fictional, Stripe payments are sandbox tests, and a clearly labelled simulation is available.
+Refill the slot. Skip the chasing. GhostSlot helps appointment businesses recover cancellations from their existing waitlist. It matches requests by service, area, date, time window and budget, offers the opening to one customer at a time, and advances after a decline or expiry. When a customer pays through Stripe sandbox Checkout, the sequence stops; service completion records recovered booking value. Try the S$80 example: decline the first offer, let the next customer pay, then complete the service. Matching and booking state run on the server; messaging uses a simulated inbox and demo timing advances on state checks. No real contacts are messaged. Businesses are the proposed payers at S$20/month, with no GhostSlot booking commission: five subscriptions would earn our first S$100. Pricing is unvalidated. Appointments, waitlist requests and payments are fictional/test data. Deposit Rescue is separate and optional.
 
 ## Submission links
 
 - Demo URL: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/demo
-- Interactive app: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site
+- Try automatic refill: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/?tour=1
 - Video URL: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/GhostSlot-demo.mp4
 - GitHub repository URL: https://github.com/likalight1/ghostslot
 
-The captioned Deposit Rescue recording is approximately 99 seconds. Recheck the final hosted flow, MP4 playback and repository while signed out before submitting. If a playable YouTube gallery preview is useful, upload the recording as public or unlisted and replace the video URL; the supplied wording does not require YouTube.
+**Video: Automatic refill walkthrough, approximately 100 seconds.** It shows a decline, automatic handoff to the next eligible customer, genuine Stripe test Checkout and completed replacement value. Delivery is explicitly simulated. YouTube gets a playable gallery preview under the supplied rules; public/unlisted YouTube is useful, but not mandatory. Test final links signed out.
 
 ## Two-minute presentation
 
-**0:00–0:20 — A cancellation with two unhappy sides**
+**0:00–0:20 — [Show the cancelled S$80 appointment.]**
 
-“Alex cancels an S$80 appointment and has an S$20 deposit at stake. The business has an empty hour. GhostSlot gives Alex a reason to help: pass the opening to a friend, and get the deposit back if the replacement completes.”
+“An S$80 appointment cancels. The business has a waitlist, but someone still has to find the right person, message them, wait, follow up, and check payment. GhostSlot refills the slot without making the owner chase every reply.”
 
-Show **Deposit Rescue**, then **Start Stripe deposit rescue**.
+**0:20–0:40 — [Start matching; show eligible requests and first offer.]**
 
-“This creates an original-deposit test fixture. No real customer is charged.”
+“We match service, area, date, available time and budget. One eligible customer gets an offer. These are fictional, opted-in demo requests. The preview inbox simulates delivery; actual WhatsApp and email are not connected.”
 
-**0:20–0:45 — Let the customer share**
+**0:40–1:00 — [Decline first offer; show the next.]**
 
-Open the cancelling customer's page. Show **Pass it on. Get it back.**, S$20 eligible for refund, and the prepared WhatsApp message. Preview the friend's booking link.
+“The first customer declines. GhostSlot advances to the next suitable request. An expired offer does the same on the next state check. Our demo uses 20 seconds. There is one active offer, and Checkout pauses the sequence.”
 
-“Alex keeps a private deposit tracker and shares this public booking link. GhostSlot adds a conditional refund incentive to the conversation. The customer chooses who to send it to.”
+**1:00–1:25 — [Open next offer; show Stripe payment and confirmation.]**
 
-**0:45–1:10 — The friend pays**
+“The next customer pays S$80 through genuine Stripe sandbox Checkout. No real money moves. Verified payment stops the campaign and confirms the booking. The next customer cannot buy the same opening.”
 
-Show the S$80 service and Stripe sandbox Checkout. Use the captioned recording if form entry or network latency threatens the time limit. Show a separate visitor seeing the booked state.
+Use a clearly identified recording if card entry or latency threatens the time limit. If showing simulation, explicitly call it simulated.
 
-“The friend pays full price through Stripe test Checkout. One opening becomes one confirmed booking. Alex's deposit has not been refunded yet.”
+**1:25–1:40 — [Mark service complete; show S$80.]**
 
-If using simulation, explicitly say “This payment is simulated.”
+“The business marks the service complete. GhostSlot records S$80 recovered booking value before processing and service costs. We can see the path from cancellation to completed replacement.”
 
-**1:10–1:35 — Complete, then refund**
+**1:40–2:00 — [Show price and first-customer plan.]**
 
-Return to the merchant dashboard, mark the replacement completed, then show Alex's updated tracker and the money calculation.
-
-“Completion triggers the refund to Alex's original payment. S$20 in, S$80 in, S$20 back: the business retains S$80 before processing and service costs. Alex gets the deposit back; the business fills the hour.”
-
-If Stripe reports a pending refund, describe it as pending and show the confirmed result in the recording. Do not claim success until its status confirms it.
-
-**1:35–2:00 — The payer and first S$100**
-
-“Our first customers would be independent service businesses already taking deposits and managing cancellations in chat. We propose S$20 a month, with no booking commission: five subscribers gets us to S$100. Refund-if-resold policies already exist. We are testing whether making sharing and conditional refunds easy produces enough completed replacements for owners to keep paying.”
+“Our first customers are independent businesses still doing this manually. We propose S$20 per month, with no booking commission. Five subscriptions gets us our first S$100. Existing automatic waitlists are real competition; pilots must prove we save enough work to be worth paying for.”
 
 ## What works, and what remains a prototype?
 
-- **Verified locally and on the public site (29 November 2026, Singapore):** genuine Stripe S$20 original test payment, S$80 replacement Checkout, no original refund at payment, and the original S$20 refund after service completion. Stripe records confirmed the original refund and untouched replacement; repeated completion was idempotent. Recheck before submission.
-- The original deposit uses Stripe's official `pm_card_visa` fixture. It is not a real customer's saved card, an imported original appointment or production charge authorization.
-- Stripe original-deposit mode requires a Stripe test replacement. Simulation is separate and labelled; simulated original deposits/refunds create no Stripe transactions.
-- The conditional refund targets the original PaymentIntent, not the replacement payment. Completion/retry handling protects against duplicate refunds; pending and failed outcomes remain distinct.
-- The private original-customer tracker and public booking link use different tokens. Neither grants merchant access or exposes payment identifiers. The private tracker is a bearer link and should not be forwarded.
-- Signed payment webhooks, amount checks and atomic claims are implemented. The earlier ordinary hosted flow was verified with the customer return blocked; final Deposit Rescue webhook checks remain part of the submission run-through.
-- WhatsApp opens a prepared draft. There is no automatic sending, contact import or delivery tracking.
-- No established marketplace audience is claimed. Potential replacements come from the cancelling customer's network or the business's existing audience; whether people actually share remains unvalidated.
-- Stripe Deposit Rescue does not support Connect routing. Test funds belong to the platform test account; merchant payouts/onboarding are not implemented.
-- The merchant workspace is browser-isolated demo state, not production authentication. Calendar synchronization is not implemented. All shareable appointments and customers are fictional.
-- Subscription billing is not activated. S$20/month and five businesses for the first S$100 are hypotheses, not sales or commitments.
+- Server rules match the five request constraints. Declines and expiry progress a sequential campaign; only one offer is active.
+- Timing is read-driven: the server advances expired offers when the app polls or a public offer is read. No background worker progresses unattended campaigns.
+- Messages are simulated inbox previews. Actual WhatsApp/email delivery, contact import, consent collection and delivery tracking are not connected. Demo opt-in is fixture data, not genuine consent.
+- Atomic booking holds, Stripe test Checkout, amount/currency/metadata validation and signed webhooks connect payment to booking state. Checkout pauses progression; paid status stops further offers.
+- Earlier ordinary and optional Deposit Rescue flows passed public Stripe tests. The newly added automatic campaign requires separate hosted checks; previous payment proof does not establish its new behavior.
+- Calendar synchronization, production merchant authentication, merchant onboarding/payouts and subscription billing are not implemented. This is not ready for real money.
+- S$20/month and five businesses for S$100 are hypotheses, not sales or commitments.
 
-## Money and policy clarity
+## Answer the obvious questions
 
-The example business policy refunds the original S$20 only after a replacement pays and completes the service. If nobody books, or the replacement cancels before completion, it does not trigger the original refund. The business must approve customer suitability and use agreed cancellation terms in any real deployment.
+**“Where do customers come from?”** — The business's existing waitlist. GhostSlot supplies no guaranteed audience. Demo requests and opt-in are fictional; no actual contacts have been imported or messaged.
 
-“Held deposit” means a captured test payment retained until refunded; it is not escrow or a card authorization hold. S$80 net receipts is before processing and service costs. Compared with retaining only the original S$20 deposit, this example adds S$60 in receipts before costs. Completed replacement value is not proven incremental profit.
+**“Why not just WhatsApp?”** — The goal is to remove matching, sequential follow-up and payment checking from the owner's work. Actual messaging still needs integration. Whether the finished workflow saves enough time is a pilot question.
 
-## Answer the obvious objections
+**“Doesn't this exist?”** — Yes. [Fresha offers automated WhatsApp waitlist updates](https://www.fresha.com/help-center/knowledge-base/calendar/169-send-waitlist-updates), [Fill The Chair markets cancellation broadcasts](https://fillthechair.com/), and [Stripe Payment Links can limit payments](https://docs.stripe.com/payment-links/customize). Our hypothesis is a focused workflow for businesses still coordinating across tools, without migrating the whole calendar. Differentiation remains unproven.
 
-**“Where do customers come from?”** — The original customer has a conditional reason to share with someone they know. The business can also use its own waitlist. GhostSlot supplies no guaranteed audience; sharing rate and completed replacements are core pilot measurements.
+**“What does automatic mean here?”** — Matching, progression and locking are server-controlled. Expiry is evaluated on reads; delivery is simulated. Production needs a scheduler, actual messaging, consent and delivery/retry handling. The demo does not send WhatsApp messages in the background.
 
-**“Why not just WhatsApp and a payment link?”** — Keep WhatsApp. GhostSlot connects the original customer's payment, a claimable replacement, service completion and the conditional original refund, with separate views for both customers and the business. We still need to prove this saves enough work to justify a subscription.
+**“How much revenue did you make?”** — None is claimed. S$80 is completed replacement value for a fictional merchant, not GhostSlot subscription revenue or profit. The first-S$100 plan is five businesses paying S$20/month.
 
-**“Doesn't refund-if-resold already exist?”** — Yes. [Wildhive Callow Hall publishes such a policy for treatments and bike rentals](https://callowhallwildhive.onejourney.travel/cancellation-policy). We do not claim to invent it. Our hypothesis is that customer sharing and an automated completion-gated refund make the workflow easier for smaller appointment businesses. That advantage is not yet proven.
+**“What happened to Deposit Rescue?”** — It remains optional. A cancelling customer shares a replacement link; after the replacement pays and completes, the original deposit is refunded. S$20 deposit + S$80 replacement − S$20 original refund leaves S$80 before costs. Customer-sharing and goodwill benefits remain unvalidated; it is not required for automatic refill.
 
-**“Why return money the business could keep?”** — The hypothesis is that a full-price replacement, customer goodwill and less coordination outweigh retaining only a deposit. Processing/service costs, existing demand and policy matter. Ask actual owners; do not assume every business benefits.
+## Final checks
 
-**“What if the replacement cancels too?”** — Before completion, the replacement can be refunded and the original deposit remains retained under this example policy. There is no automatic promise to refund both customers.
+Test matching, decline, expiry, checkout pause, paid-stop behavior, duplicate claims and completion across independent browsers. Check signed-webhook confirmation without relying on the return page. Exercise cancelled/failed Checkout recovery and refunds. Verify mobile layout, fresh reset, public source and video playback. The main video now shows automatic refill; the deposit recording is separately labelled optional. No background-delivery or production-readiness claims.
