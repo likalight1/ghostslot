@@ -1,4 +1,6 @@
-export type Slot = {share_token?:string|null;id:string;demo:string;business:string;service:string;category:string;area:string;date:string;time:string;duration:number;price:number;original:number;status:string;customer:string|null;hold:string|null;hold_until:number|null;checkout:string|null;payment:string|null;mode:string|null;refund:string|null;connected:number;source:string;source_key:string|null;checked_at:number|null};
+export type RescueStatus = 'setup_pending'|'setup_failed'|'held'|'refund_pending'|'refunded'|'refund_failed';
+export type DepositRescue = {deposit:number;mode:'stripe_test'|'simulation';status:RescueStatus;customerToken:string;refundStatus:'not_requested'|'pending'|'succeeded'|'failed'};
+export type Slot = {share_token?:string|null;rescue?:DepositRescue|null;id:string;demo:string;business:string;service:string;category:string;area:string;date:string;time:string;duration:number;price:number;original:number;status:string;customer:string|null;hold:string|null;hold_until:number|null;checkout:string|null;payment:string|null;mode:string|null;refund:string|null;connected:number;source:string;source_key:string|null;checked_at:number|null};
 export type Want = {id:string;demo:string;name:string;category:string;area:string;date:string;start:string;end:string;budget:number};
 export const categories = ['Hair','Nails','Massage','Fitness'];
 export const areas = ['Tanjong Pagar','Bugis','Orchard'];

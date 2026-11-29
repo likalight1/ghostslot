@@ -54,12 +54,25 @@ async function api(path, body, overrides = {}) {
 }
 const sessions = new Map();
 const refunds = new Map();
+const refundResponses = new Map(), originalIntents = new Map();
+const intentForms = [], intentKeys = [];
+let failIntentResponse = false, failRefundResponse = false;
 let checkoutForm, refundForm, failCreate = false, refundStatus = 'succeeded', refundLatestStatus, beforeRefundReturn;
 const refundKeys = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
   const path = new URL(String(url)).pathname;
   const form = new URLSearchParams(options.body);
+  const idempotencyKey = new Headers(options.headers).get('idempotency-key');
+  if (path === '/v1/payment_intents' && options.method === 'POST') {
+    intentKeys.push(idempotencyKey); intentForms.push(form);
+    if (!originalIntents.has(idempotencyKey)) originalIntents.set(idempotencyKey, {
+      id: 'pi_original_' + (originalIntents.size + 1), object: 'payment_intent', livemode: false,
+      status: 'succeeded', currency: form.get('currency'), amount_received: Number(form.get('amount')),
+    });
+    if (failIntentResponse) return Response.json({error:{message:'Fixture interrupted original deposit response',type:'api_error'}},{status:500});
+    return Response.json(originalIntents.get(idempotencyKey));
+  }
   if (path === '/v1/checkout/sessions' && options.method === 'POST') {
     if (failCreate) return Response.json({ error: { message: 'Fixture invalid request', type: 'invalid_request_error' } }, { status: 400 });
     checkoutForm = form;
@@ -82,10 +95,15 @@ globalThis.fetch = async (url, options) => {
   }
   if (path === '/v1/refunds') {
     refundForm = form;
-    refundKeys.push(new Headers(options.headers).get('idempotency-key'));
-    const refund = { id: 're_fixture_' + (refunds.size + 1), object: 'refund', status: refundStatus, payment_intent: form.get('payment_intent') };
-    refunds.set(refund.id, { ...refund, status: refundLatestStatus || refundStatus });
+    refundKeys.push(idempotencyKey);
+    if (refundResponses.has(idempotencyKey)) {
+      if (failRefundResponse) return Response.json({error:{message:'Fixture interrupted refund response',type:'api_error'}},{status:500});
+      return Response.json(refundResponses.get(idempotencyKey));
+    }
+    const refund = { id: 're_fixture_' + (refunds.size + 1), object: 'refund', status: refundStatus, payment_intent: form.get('payment_intent'), amount:Number(form.get('amount')||8000),currency:'sgd' };
+    refunds.set(refund.id, { ...refund, status: refundLatestStatus || refundStatus }); refundResponses.set(idempotencyKey,refund);
     if (beforeRefundReturn) await beforeRefundReturn(refund);
+    if (failRefundResponse) return Response.json({error:{message:'Fixture interrupted refund response',type:'api_error'}},{status:500});
     return Response.json(refund);
   }
   if (path.startsWith('/v1/refunds/')) return Response.json(refunds.get(path.split('/')[3]));
@@ -258,6 +276,114 @@ try {
   refunds.get(pendingId).status = 'succeeded';
   assert.equal((await api('state')).data.slots[0].status, 'refunded');
   console.log('PASS: stale expiration/cancellation races, expired-hold Stripe reconciliation, early/missed refund webhooks, terminal refund failure and safe retry keys.');
+  {
+  const platform = { STRIPE_CONNECTED_ACCOUNT_ID: undefined };
+  const publicRescue = async (token,method='GET') => {
+    const response = await handle(new Request('https://ghostslot.example/api/rescue?token='+token,{method}),{...env,...platform});
+    return {status:response.status,data:await response.json()};
+  };
+  const publicClaim = async (token,action) => {
+    const response=await handle(new Request('https://ghostslot.example/api/claim?token='+token,{method:action?'POST':'GET',headers:{'Content-Type':'application/json',Origin:'https://ghostslot.example'},body:action?JSON.stringify({action,name:'Jamie',accepted:true,expectedPrice:8000}):undefined}),{...env,...platform});
+    return {status:response.status,data:await response.json()};
+  };
+  const prepare = async mode => {
+    const fresh=(await api('reset',{},platform)).data;
+    const started=await api('rescue-start',{slotId:fresh.slots[0].id,mode},platform);
+    assert.equal(started.status,200,JSON.stringify(started.data));
+    return {slot:started.data.slots[0],request:fresh.requests[0]};
+  };
+  const payReplacement = async ({slot,request}) => {
+    assert.equal((await api('checkout',{slotId:slot.id,requestId:request.id},platform)).status,200);
+    const replacement=[...sessions.values()].at(-1);replacement.status='complete';replacement.payment_status='paid';
+    assert.equal((await api('verify',{sessionId:replacement.id},platform)).status,200);
+    return replacement;
+  };
+  refundStatus='succeeded';refundLatestStatus=undefined;
+  let fresh=(await api('reset',{},platform)).data, opening=fresh.slots[0];
+  assert.equal((await api('rescue-start',{slotId:opening.id,mode:'live'},platform)).status,400);
+  assert.equal((await api('rescue-start',{slotId:opening.id,mode:'stripe_test'})).status,409,'Connect routing unsupported');
+  assert.equal((await api('rescue-start',{slotId:opening.id,mode:'stripe_test'},{...platform,STRIPE_SECRET_KEY:'sk_live_rejected'})).status,409);
+  assert.equal((await api('rescue-start',{slotId:fresh.slots[1].id,mode:'simulation'},platform)).status,409,'only cancelled appointments');
+  const originalCount=originalIntents.size;
+  const starts=await Promise.all([1,2].map(()=>api('rescue-start',{slotId:opening.id,mode:'stripe_test',deposit:1,payment_method:'pm_attacker'},platform)));
+  assert.deepEqual(starts.map(x=>x.status),[200,200]);assert.equal(originalIntents.size,originalCount+1,'concurrent start has one original payment');
+  let slot=starts[0].data.slots[0];
+  assert.equal(slot.rescue.deposit,2000);assert.equal(slot.rescue.status,'held');assert.equal(slot.status,'released');
+  assert.equal(intentForms.at(-1).get('amount'),'2000');assert.equal(intentForms.at(-1).get('currency'),'sgd');assert.equal(intentForms.at(-1).get('payment_method'),'pm_card_visa');assert.equal(intentForms.at(-1).get('confirm'),'true');assert.equal(intentForms.at(-1).get('allowed_payment_method_types[0]'),'card');
+  assert.notEqual(slot.rescue.customerToken,slot.share_token);
+  assert.equal((await api('rescue-start',{slotId:slot.id,mode:'simulation'},platform)).status,409,'mode is immutable');
+  const ownerCookie=cookie;
+  await api('reset',{},platform);assert.equal((await api('rescue-retry',{slotId:slot.id},platform)).status,404);assert.equal((await api('rescue-start',{slotId:slot.id,mode:'stripe_test'},platform)).status,404);cookie=ownerCookie;
+  let portal=await publicRescue(slot.rescue.customerToken);assert.equal(portal.status,200);assert.equal(portal.data.claimToken,slot.share_token);assert.equal(portal.data.refundStatus,'not_requested');
+  for(const field of ['payment','refund','customer','customerToken','customer_token','demo','slot_id','refund_attempt'])assert.equal(portal.data[field],undefined);
+  for(const field of ['id','demo','customer','hold','payment','refund','checkout'])assert.equal(portal.data.slot[field],undefined);
+  assert.equal((await publicRescue(slot.share_token)).status,404);assert.equal((await publicRescue(slot.rescue.customerToken,'POST')).status,405);
+  assert.equal((await publicClaim(slot.share_token)).data.rescueRequiresStripe,true);
+  assert.equal((await publicClaim(slot.share_token,'simulate')).status,409);
+  assert.equal((await api('simulate',{slotId:slot.id,requestId:fresh.requests[0].id},platform)).status,409);
+  const beforePaymentRefunds=refunds.size;
+  assert.equal((await api('complete',{slotId:slot.id},platform)).status,409);assert.equal(refunds.size,beforePaymentRefunds);
+  const replacement=await payReplacement({slot,request:fresh.requests[0]});
+  assert.equal((await publicRescue(slot.rescue.customerToken)).data.status,'held');assert.equal(refunds.size,beforePaymentRefunds,'payment alone cannot refund original deposit');
+  const originalPayment=sqlite.prepare('SELECT payment FROM deposit_rescues WHERE slot=?').get(slot.id).payment;
+  assert.notEqual(originalPayment,replacement.payment_intent);
+  const completeResults=await Promise.all([1,2].map(()=>api('complete',{slotId:slot.id},platform)));
+  assert.deepEqual(completeResults.map(x=>x.status),[200,200]);assert.equal(refunds.size,beforePaymentRefunds+1);
+  const rescuedRefund=[...refunds.values()].at(-1);assert.equal(rescuedRefund.payment_intent,originalPayment);assert.equal(rescuedRefund.amount,2000);
+  assert.equal(refundForm.get('reverse_transfer'),null);assert.equal((await publicRescue(slot.rescue.customerToken)).data.status,'refunded');
+  assert.equal((await api('complete',{slotId:slot.id},platform)).status,200);assert.equal(refunds.size,beforePaymentRefunds+1,'completion replay does not refund twice');
+
+  // Refunding the replacement before the appointment completes never refunds the original.
+  let prepared=await prepare('stripe_test');await payReplacement(prepared);
+  const oldDeposit=sqlite.prepare('SELECT payment FROM deposit_rescues WHERE slot=?').get(prepared.slot.id).payment;
+  await api('refund',{slotId:prepared.slot.id},platform);
+  assert.equal((await publicRescue(prepared.slot.rescue.customerToken)).data.status,'held');
+  assert.equal([...refunds.values()].filter(x=>x.payment_intent===oldDeposit).length,0);
+  assert.equal((await api('complete',{slotId:prepared.slot.id},platform)).status,409);
+
+  // Original setup can recover an ambiguous provider response with its durable key.
+  fresh=(await api('reset',{},platform)).data;opening=fresh.slots[0];const beforeOriginals=originalIntents.size;
+  failIntentResponse=true;
+  assert.equal((await api('rescue-start',{slotId:opening.id,mode:'stripe_test'},platform)).status,502);
+  assert.equal((await api('state',undefined,platform)).data.slots[0].rescue.status,'setup_failed');
+  assert.equal((await api('release',{slotId:opening.id,price:8000},platform)).status,409);
+  const interruptedKey=intentKeys.at(-1);failIntentResponse=false;
+  const resumed=await api('rescue-start',{slotId:opening.id,mode:'stripe_test'},platform);assert.equal(resumed.status,200);
+  assert.equal(intentKeys.at(-1),interruptedKey);assert.equal(originalIntents.size,beforeOriginals+1);
+  prepared={slot:resumed.data.slots[0],request:fresh.requests[0]};await payReplacement(prepared);
+
+  // A failed original refund never undoes completion. Known failure gets a new attempt.
+  refundStatus='failed';
+  let completed=await api('complete',{slotId:prepared.slot.id},platform);
+  assert.equal(completed.data.slots[0].status,'completed');assert.equal(completed.data.slots[0].rescue.status,'refund_failed');
+  const firstAttemptKey=refundKeys.at(-1);refundStatus='pending';
+  let retried=await api('rescue-retry',{slotId:prepared.slot.id},platform);assert.equal(retried.status,200);assert.equal(retried.data.slots[0].rescue.status,'refund_pending');assert.notEqual(refundKeys.at(-1),firstAttemptKey);
+  let pendingRescue=sqlite.prepare('SELECT * FROM deposit_rescues WHERE slot=?').get(prepared.slot.id);
+  const successRefund={...refunds.get(pendingRescue.refund),status:'succeeded'};refunds.set(successRefund.id,successRefund);
+  const rescueEvent={id:'evt_rescue_refund_success',object:'event',livemode:false,type:'refund.updated',data:{object:successRefund}};
+  assert.equal((await sendEvent(rescueEvent,false)).status,400);assert.equal((await sendEvent(rescueEvent)).status,200);assert.equal((await sendEvent(rescueEvent)).data.duplicate,true);
+  assert.equal((await publicRescue(prepared.slot.rescue.customerToken)).data.status,'refunded');
+
+  // An early refund webhook is reconciled after its ID is persisted.
+  prepared=await prepare('stripe_test');await payReplacement(prepared);refundStatus='pending';refundLatestStatus='succeeded';
+  beforeRefundReturn=async refund=>{await sendEvent({id:'evt_rescue_early',object:'event',livemode:false,type:'refund.updated',data:{object:refunds.get(refund.id)}});};
+  assert.equal((await api('complete',{slotId:prepared.slot.id},platform)).data.slots[0].rescue.status,'refunded');beforeRefundReturn=undefined;refundLatestStatus=undefined;
+
+  // Unknown create outcome retries the same refund key, not a second monetary operation.
+  prepared=await prepare('stripe_test');await payReplacement(prepared);refundStatus='succeeded';failRefundResponse=true;
+  const beforeUnknownRefunds=refunds.size;
+  completed=await api('complete',{slotId:prepared.slot.id},platform);assert.equal(completed.data.slots[0].status,'completed');assert.equal(completed.data.slots[0].rescue.status,'refund_failed');
+  const uncertainKey=refundKeys.at(-1);failRefundResponse=false;
+  retried=await api('rescue-retry',{slotId:prepared.slot.id},platform);assert.equal(retried.data.slots[0].rescue.status,'refunded');assert.equal(refundKeys.at(-1),uncertainKey);assert.equal(refunds.size,beforeUnknownRefunds+1);
+
+  // The simulation path is labeled and does not create any Stripe original payment/refund.
+  const beforeSim={payments:originalIntents.size,refunds:refunds.size};prepared=await prepare('simulation');
+  assert.equal((await publicClaim(prepared.slot.share_token)).data.rescueRequiresStripe,false);
+  assert.equal((await publicClaim(prepared.slot.share_token,'simulate')).status,200);
+  assert.equal((await publicRescue(prepared.slot.rescue.customerToken)).data.status,'held');
+  completed=await api('complete',{slotId:prepared.slot.id},platform);assert.equal(completed.data.slots[0].rescue.status,'refunded');assert.equal(completed.data.slots[0].rescue.mode,'simulation');assert.equal(originalIntents.size,beforeSim.payments);assert.equal(refunds.size,beforeSim.refunds);
+  console.log('PASS: Deposit Rescue fixed test deposit, concurrent/idempotent setup, mode/isolation/privacy guards, completion-only original refund, signed webhook reconciliation, failed/ambiguous retry, and simulation separation.');
+  }
   console.log('PASS: Stripe transport fixtures, atomic holds, amount verification, signed webhook replay, Connect fee/refund parameters, failure rollback, cancellation, completion accounting. Real Stripe credentials still required for an end-to-end Checkout test.');
 } finally {
   globalThis.fetch = originalFetch;

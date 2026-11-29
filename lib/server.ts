@@ -1,5 +1,5 @@
 import Stripe from 'stripe';
-import { sampleSlots, tomorrow, categories, areas, matches, fee, type Slot, type Want } from './model';
+import { sampleSlots, tomorrow, categories, areas, matches, fee, type Slot, type Want, type DepositRescue, type RescueStatus } from './model';
 
 type Env={DB?:D1Database;STRIPE_SECRET_KEY?:string;STRIPE_WEBHOOK_SECRET?:string;STRIPE_CONNECTED_ACCOUNT_ID?:string;APP_URL?:string};
 const json=(data:unknown,status=200,headers:Record<string,string>={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...headers}});
@@ -17,6 +17,97 @@ async function seed(env:Env){const demo=id(),date=tomorrow(),database=db(env);co
 function cookie(request:Request){const token=request.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('ghostslot_demo='))?.split('=')[1];return token&&/^[a-f0-9-]{36}$/.test(token)?token:null;}
 async function session(request:Request,env:Env){let demo=cookie(request);if(demo&&!await db(env).prepare('SELECT id FROM demos WHERE id=?').bind(demo).first())demo=null;return demo;}
 async function slotFor(env:Env,demo:string,slotId:string){return await db(env).prepare('SELECT * FROM slots WHERE id=? AND demo=?').bind(slotId,demo).first<Slot>();}
+type RescueRow={slot:string;customer_token:string;deposit:number;mode:'stripe_test'|'simulation';status:RescueStatus;payment:string|null;refund:string|null;refund_attempt:number;created:number};
+const rescueFor=(env:Env,slot:string)=>db(env).prepare('SELECT * FROM deposit_rescues WHERE slot=?').bind(slot).first<RescueRow>();
+function rescueView(rescue:RescueRow):DepositRescue{return {deposit:rescue.deposit,mode:rescue.mode,status:rescue.status,customerToken:rescue.customer_token,refundStatus:rescue.status==='refunded'?'succeeded':rescue.status==='refund_pending'?'pending':rescue.status==='refund_failed'?'failed':'not_requested'};}
+const publicSlot=(slot:Slot)=>({business:slot.business,service:slot.service,category:slot.category,area:slot.area,date:slot.date,time:slot.time,duration:slot.duration,price:slot.price,status:slot.status});
+async function applyRescueRefund(env:Env,rescue:RescueRow,refund:Stripe.Refund,eventId?:string){
+ const payment=typeof refund.payment_intent==='string'?refund.payment_intent:refund.payment_intent?.id;
+ if(payment!==rescue.payment||refund.amount!==rescue.deposit||refund.currency!=='sgd')return;
+ const status=refund.status==='succeeded'?'refunded':['failed','canceled'].includes(refund.status||'')?'refund_failed':null;
+ if(!status)return;
+ const changed=await db(env).prepare("UPDATE deposit_rescues SET status=? WHERE slot=? AND status='refund_pending' AND refund=? AND refund_attempt=?").bind(status,rescue.slot,refund.id,rescue.refund_attempt).run();
+ if(changed.meta.changes){const slot=await db(env).prepare('SELECT * FROM slots WHERE id=?').bind(rescue.slot).first<Slot>();if(slot)await log(env,slot.demo,status==='refunded'?'Original S$20 deposit refunded · replacement service completed':'Original deposit refund failed · merchant retry required',slot.id,eventId);}
+}
+// All original-deposit refunds are gated by a completed replacement. A durable attempt
+// number makes recovery after a network failure reuse the same Stripe idempotency key.
+async function settleRescue(env:Env,slot:Slot,retry=false){
+ let rescue=await rescueFor(env,slot.id);
+ if(!rescue||slot.status!=='completed'||['setup_pending','setup_failed','refunded'].includes(rescue.status))return;
+ if(rescue.mode==='stripe_test'&&(slot.mode!=='stripe_test'||slot.connected||env.STRIPE_CONNECTED_ACCOUNT_ID))return;
+ if(rescue.status==='held'||(retry&&rescue.status==='refund_failed')){
+  const attempt=rescue.status==='held'?1:rescue.refund_attempt+(rescue.refund?1:0);
+  await db(env).prepare("UPDATE deposit_rescues SET status='refund_pending',refund=NULL,refund_attempt=? WHERE slot=? AND status=? AND refund_attempt=?").bind(attempt,rescue.slot,rescue.status,rescue.refund_attempt).run();
+  rescue=(await rescueFor(env,slot.id))!;
+ }
+ if(rescue.status!=='refund_pending')return;
+ if(rescue.mode==='simulation'){
+  const changed=await db(env).prepare("UPDATE deposit_rescues SET status='refunded' WHERE slot=? AND status='refund_pending' AND mode='simulation'").bind(slot.id).run();
+  if(changed.meta.changes)await log(env,slot.demo,'Simulation: original S$20 deposit refunded · replacement completed',slot.id);
+  return;
+ }
+ try{
+  if(!rescue.payment)throw new Error('Original deposit payment is missing.');
+  if(!rescue.refund){
+   const refund=await stripe(env).refunds.create({payment_intent:rescue.payment,amount:rescue.deposit,metadata:{ghostslot_rescue:slot.id,refund_attempt:String(rescue.refund_attempt)}},{idempotencyKey:`rescue-refund-${slot.id}-${rescue.refund_attempt}`});
+   await db(env).prepare("UPDATE deposit_rescues SET refund=?,status='refund_pending' WHERE slot=? AND status IN ('refund_pending','refund_failed') AND refund IS NULL AND refund_attempt=?").bind(refund.id,slot.id,rescue.refund_attempt).run();
+   rescue=(await rescueFor(env,slot.id))!;
+   await applyRescueRefund(env,rescue,refund);
+  }
+  rescue=(await rescueFor(env,slot.id))!;
+  if(rescue.status==='refund_pending'&&rescue.refund)await applyRescueRefund(env,rescue,await stripe(env).refunds.retrieve(rescue.refund));
+ }catch{
+  // A known refund stays pending until its next reconciliation; an ambiguous create
+  // failure is retryable with this same attempt/key, never a second refund request.
+  await db(env).prepare("UPDATE deposit_rescues SET status='refund_failed' WHERE slot=? AND status='refund_pending' AND refund IS NULL AND refund_attempt=?").bind(slot.id,rescue.refund_attempt).run();
+ }
+}
+async function startRescue(env:Env,slot:Slot,mode:unknown){
+ if(mode!=='stripe_test'&&mode!=='simulation')return json({error:'Choose Stripe test or simulation for this deposit rescue.'},400);
+ if(mode==='stripe_test'&&(!ready(env)||env.STRIPE_CONNECTED_ACCOUNT_ID))return json({error:env.STRIPE_CONNECTED_ACCOUNT_ID?'Deposit Rescue currently requires platform-only test payments; connected-account routing is not supported.':'Configure Stripe test mode, or start a simulation rescue.'},409);
+ if(slot.source!=='partner'||slot.price<2000||new Date(slot.date+'T'+slot.time+':00+08:00').getTime()<=Date.now())return json({error:'Use a future fictional partner cancellation worth at least S$20.'},409);
+ let rescue=await rescueFor(env,slot.id);
+ if(!rescue){
+  await db(env).prepare("INSERT OR IGNORE INTO deposit_rescues (slot,customer_token,deposit,mode,status,refund_attempt,created) SELECT id,?,2000,?,'setup_pending',0,? FROM slots WHERE id=? AND status='cancelled' AND source='partner'").bind(id(),mode,Date.now(),slot.id).run();
+  rescue=await rescueFor(env,slot.id);
+ }
+ if(!rescue)return json({error:'Start Deposit Rescue on a cancelled sample appointment.'},409);
+ if(rescue.mode!==mode)return json({error:'This rescue already has a payment mode. Reset the demo to choose a different mode.'},409);
+ if(['setup_pending','setup_failed'].includes(rescue.status)){
+  try{
+   let payment:string|null=null;
+   if(mode==='stripe_test'){
+    const intent=await stripe(env).paymentIntents.create({amount:2000,currency:'sgd',payment_method:'pm_card_visa',allowed_payment_method_types:['card'],confirm:true,description:'GhostSlot demo: Alex original S$20 appointment deposit (test fixture)',metadata:{ghostslot_demo:slot.demo,ghostslot_rescue:slot.id,kind:'original_deposit'}},{idempotencyKey:`rescue-deposit-${slot.id}`});
+    if(intent.livemode||intent.status!=='succeeded'||intent.currency!=='sgd'||intent.amount_received!==2000)throw new Error('The original test deposit was not confirmed.');
+    payment=intent.id;
+   }
+   const changed=await db(env).prepare("UPDATE deposit_rescues SET status='held',payment=? WHERE slot=? AND status IN ('setup_pending','setup_failed')").bind(payment,slot.id).run();
+   if(changed.meta.changes)await log(env,slot.demo,mode==='stripe_test'?'Stripe test: Alex original S$20 deposit confirmed · rescue armed':'Simulation: Alex original S$20 deposit recorded · rescue armed',slot.id);
+  }catch{
+   await db(env).prepare("UPDATE deposit_rescues SET status='setup_failed' WHERE slot=? AND status='setup_pending'").bind(slot.id).run();
+   return json({...await snapshot(env,slot.demo),notice:'The original test deposit could not be confirmed. Retry setup to resume the same payment attempt.'},502);
+  }
+ }
+ rescue=(await rescueFor(env,slot.id))!;
+ if(rescue.status==='held'){
+  await ensureLink(env,slot.id);
+  await db(env).prepare("UPDATE slots SET status='released' WHERE id=? AND status='cancelled'").bind(slot.id).run();
+ }
+ return json({...await snapshot(env,slot.demo),notice:'Deposit Rescue is ready. The original deposit is refunded only after the paid replacement service is completed.'});
+}
+async function publicRescue(request:Request,env:Env){
+ if(request.method!=='GET')return json({error:'This customer page is read-only.'},405);
+ const token=new URL(request.url).searchParams.get('token')||'';
+ if(!/^[a-f0-9-]{36}$/.test(token))return json({error:'This deposit rescue link is invalid.'},404);
+ let rescue=await db(env).prepare('SELECT * FROM deposit_rescues WHERE customer_token=?').bind(token).first<RescueRow>();
+ if(!rescue)return json({error:'This deposit rescue link could not be found.'},404);
+ let slot=await db(env).prepare('SELECT * FROM slots WHERE id=?').bind(rescue.slot).first<Slot>();
+ if(!slot)return json({error:'This appointment could not be found.'},404);
+ await refreshHold(env,slot);await refreshRefund(env,slot);slot=(await slotFor(env,slot.demo,slot.id))!;await settleRescue(env,slot);rescue=(await rescueFor(env,slot.id))!;
+ const link=await db(env).prepare('SELECT token FROM slot_links WHERE slot=?').bind(slot.id).first<{token:string}>();
+ const {customerToken:_,...view}=rescueView(rescue);
+ return json({slot:publicSlot(slot),...view,claimToken:link?.token||null});
+}
 async function fulfill(env:Env,cs:Stripe.Checkout.Session,eventId?:string){if(cs.livemode||cs.payment_status!=='paid')return false;const meta=cs.metadata||{};const row=await slotFor(env,meta.ghostslot_demo||'',meta.slot_id||'');if(!row||row.checkout!==cs.id||row.hold!==meta.hold_id||cs.currency!=='sgd'||cs.amount_total!==row.price)return false;
  const payment=typeof cs.payment_intent==='string'?cs.payment_intent:cs.payment_intent?.id||null;
  const updated=await db(env).prepare("UPDATE slots SET status='paid', payment=?, hold_until=NULL WHERE id=? AND status='holding' AND hold=?").bind(payment,row.id,row.hold).run();
@@ -34,17 +125,18 @@ async function applyRefund(env:Env,row:Slot,refund:Stripe.Refund){
 async function refreshRefund(env:Env,row:Slot){
  if(row.status==='refund_pending'&&row.mode==='stripe_test'&&row.refund)await applyRefund(env,row,await stripe(env).refunds.retrieve(row.refund));
 }
-async function snapshot(env:Env,demo:string){let rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;for(const row of rows){await refreshHold(env,row);await refreshRefund(env,row);}rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;
+async function snapshot(env:Env,demo:string){let rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;for(const row of rows){await refreshHold(env,row);await refreshRefund(env,row);await settleRescue(env,row);}rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;
  const requests=(await db(env).prepare('SELECT * FROM requests WHERE demo=? ORDER BY rowid').bind(demo).all<Want>()).results;
  const events=(await db(env).prepare('SELECT id,label,at,slot FROM events WHERE demo=? ORDER BY at DESC, rowid DESC LIMIT 25').bind(demo).all()).results;
  const links=(await db(env).prepare('SELECT slot,token FROM slot_links WHERE slot IN (SELECT id FROM slots WHERE demo=?)').bind(demo).all<{slot:string;token:string}>()).results;
- return {slots:rows.map(({hold,checkout,payment,refund,...row})=>({...row,checkoutPending:Boolean(checkout),share_token:links.find(x=>x.slot===row.id)?.token||null})),requests,events,stripeReady:ready(env),connectReady:Boolean(env.STRIPE_CONNECTED_ACCOUNT_ID),webhookReady:Boolean(env.STRIPE_WEBHOOK_SECRET)};
+ const rescues=(await db(env).prepare('SELECT * FROM deposit_rescues WHERE slot IN (SELECT id FROM slots WHERE demo=?)').bind(demo).all<RescueRow>()).results;
+ return {slots:rows.map(({hold,checkout,payment,refund,...row})=>{const rescue=rescues.find(x=>x.slot===row.id);return {...row,checkoutPending:Boolean(checkout),share_token:links.find(x=>x.slot===row.id)?.token||null,rescue:rescue?rescueView(rescue):null};}),requests,events,stripeReady:ready(env),connectReady:Boolean(env.STRIPE_CONNECTED_ACCOUNT_ID),webhookReady:Boolean(env.STRIPE_WEBHOOK_SECRET)};
 }
 async function webhook(request:Request,env:Env){if(!ready(env)||!env.STRIPE_WEBHOOK_SECRET)return json({error:'Webhook not configured'},503);let event:Stripe.Event;try{event=await stripe(env).webhooks.constructEventAsync(await request.text(),request.headers.get('stripe-signature')||'',env.STRIPE_WEBHOOK_SECRET,undefined,Stripe.createSubtleCryptoProvider());}catch{return json({error:'Invalid Stripe signature'},400);}if(event.livemode)return json({error:'Live events are not accepted by this demo'},400);
  if(await db(env).prepare('SELECT id FROM events WHERE id=?').bind(event.id).first())return json({received:true,duplicate:true});
  if(['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)){await fulfill(env,event.data.object as Stripe.Checkout.Session,event.id);}
  if(event.type==='checkout.session.expired'){const cs=event.data.object as Stripe.Checkout.Session;const meta=cs.metadata||{};const row=await slotFor(env,meta.ghostslot_demo||'',meta.slot_id||'');if(row&&row.checkout===cs.id&&row.status==='holding'){const changed=await db(env).prepare("UPDATE slots SET status='released',hold=NULL,hold_until=NULL,checkout=NULL,customer=NULL,mode=NULL WHERE id=? AND status='holding' AND hold=? AND checkout=?").bind(row.id,row.hold,cs.id).run();if(changed.meta.changes)await log(env,row.demo,'Stripe checkout expired · slot released',row.id,event.id);}}
- if(['refund.updated','refund.failed','refund.created'].includes(event.type)){const refund=event.data.object as Stripe.Refund;const row=await db(env).prepare('SELECT * FROM slots WHERE refund=?').bind(refund.id).first<Slot>();if(row){await applyRefund(env,row,refund);await log(env,row.demo,'Stripe refund status: '+refund.status,row.id,event.id);}}
+ if(['refund.updated','refund.failed','refund.created'].includes(event.type)){const refund=event.data.object as Stripe.Refund;const row=await db(env).prepare('SELECT * FROM slots WHERE refund=?').bind(refund.id).first<Slot>();if(row){await applyRefund(env,row,refund);await log(env,row.demo,'Stripe refund status: '+refund.status,row.id,event.id);}const rescue=await db(env).prepare('SELECT * FROM deposit_rescues WHERE refund=?').bind(refund.id).first<RescueRow>();if(rescue)await applyRescueRefund(env,rescue,refund,event.id);}
  return json({received:true});
 }
 async function ensureLink(env:Env,slot:string){await db(env).prepare('INSERT OR IGNORE INTO slot_links (token,slot,created) VALUES (?,?,?)').bind(id(),slot,Date.now()).run();}
@@ -55,7 +147,8 @@ async function publicClaim(request:Request,env:Env){
  let row=await db(env).prepare('SELECT slots.* FROM slots JOIN slot_links ON slot_links.slot=slots.id WHERE slot_links.token=?').bind(token).first<Slot>();
  if(!row)return json({error:'This slot link could not be found.'},404);
  await refreshHold(env,row);await refreshRefund(env,row);row=(await slotFor(env,row.demo,row.id))!;
- const reply=(slot:Slot,extra:Record<string,unknown>={},headers:Record<string,string>={})=>json({slot:{business:slot.business,service:slot.service,category:slot.category,area:slot.area,date:slot.date,time:slot.time,duration:slot.duration,price:slot.price,status:slot.status},expired:new Date(slot.date+'T'+slot.time+':00+08:00').getTime()<=Date.now(),ownBooking:Boolean(slot.hold&&slot.hold===claimCookie(request)),stripeReady:ready(env),mode:slot.hold===claimCookie(request)?slot.mode:null,...extra},200,headers);
+ const rescue=await rescueFor(env,row.id);
+ const reply=(slot:Slot,extra:Record<string,unknown>={},headers:Record<string,string>={})=>json({slot:publicSlot(slot),expired:new Date(slot.date+'T'+slot.time+':00+08:00').getTime()<=Date.now(),ownBooking:Boolean(slot.hold&&slot.hold===claimCookie(request)),stripeReady:ready(env),mode:slot.hold===claimCookie(request)?slot.mode:null,rescueRequiresStripe:rescue?.mode==='stripe_test',...extra},200,headers);
  if(request.method==='GET')return reply(row);
  if(request.method!=='POST')return json({error:'Not found'},404);
  if(!request.headers.get('content-type')?.includes('application/json'))return json({error:'JSON is required'},415);
@@ -75,6 +168,8 @@ async function publicClaim(request:Request,env:Env){
   return reply((await slotFor(env,row.demo,row.id))!,{notice:cs.payment_status==='paid'?'Test payment verified.':body.action==='cancel'?'Checkout cancelled. No payment confirmed.':'Payment has not been confirmed yet.'});
  }
  if(!['simulate','checkout','decline'].includes(body.action))return json({error:'Unsupported action'},400);
+ if(rescue&&['setup_pending','setup_failed'].includes(rescue.status))return json({error:'The business must finish setting up this deposit rescue first.'},409);
+ if(rescue?.mode==='stripe_test'&&(body.action==='simulate'||(body.action==='checkout'&&env.STRIPE_CONNECTED_ACCOUNT_ID)))return json({error:'This deposit rescue requires a genuine platform Stripe test payment; simulation and connected-account payments cannot claim it.'},409);
  if(new Date(row.date+'T'+row.time+':00+08:00').getTime()<=Date.now())return json({error:'This appointment has passed.'},409);
  if(row.status!=='released')return json({error:'This slot is no longer available. Refresh to see its status.'},409);
  if(body.expectedPrice!==row.price)return json({error:'The offer price changed. Review the updated price before claiming.'},409);
@@ -104,6 +199,7 @@ export async function handle(request:Request,env:Env){try{const url=new URL(requ
  if(path==='webhook'&&request.method==='POST')return await webhook(request,env);
  if(request.method==='POST'&&request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Origin not allowed'},403);
  if(path==='claim')return await publicClaim(request,env);
+ if(path==='rescue')return await publicRescue(request,env);
  let demo=await session(request,env);
  if(path==='state'&&request.method==='GET'){const fresh=!demo;demo=demo||await seed(env);return json(await snapshot(env,demo),200,fresh?{'Set-Cookie':`ghostslot_demo=${demo}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${url.protocol==='https:'?'; Secure':''}`}:{ });}
  if(!demo)return json({error:'Open GhostSlot to start your demo.'},401);
@@ -128,7 +224,16 @@ export async function handle(request:Request,env:Env){try{const url=new URL(requ
  return json({...await snapshot(env,demo),notice:'Feed imported. Openings are now searchable; held and booked slots were preserved.'});
  }
  const row=path==='verify'?await db(env).prepare('SELECT * FROM slots WHERE checkout=? AND demo=?').bind(String(body.sessionId||''),demo).first<Slot>():await slotFor(env,demo,String(body.slotId||''));if(!row)return json({error:'Slot not found in this demo.'},404);
+ const rescue=await rescueFor(env,row.id);
+ if(path==='rescue-start')return await startRescue(env,row,body.mode);
+ if(path==='rescue-retry'){
+  if(!rescue||row.status!=='completed'||!['refund_failed','refund_pending'].includes(rescue.status))return json({error:'Only a completed replacement with an outstanding deposit refund can be retried.'},409);
+  await settleRescue(env,row,true);return json({...await snapshot(env,demo),notice:'Original deposit refund status checked. The replacement service remains completed.'});
+ }
  if(['release','checkout','simulate'].includes(path)&&new Date(row.date+'T'+row.time+':00+08:00').getTime()<=Date.now())return json({error:'This appointment has passed. Reset the demo for fresh slots.'},409);
+ if(rescue&&['release','checkout','simulate'].includes(path)&&['setup_pending','setup_failed'].includes(rescue.status))return json({error:'Finish the original deposit setup before releasing or claiming this slot.'},409);
+ if(rescue&&path==='release'&&Number(body.price)<rescue.deposit)return json({error:'A rescued appointment must cover the original S$20 deposit.'},400);
+ if(rescue?.mode==='stripe_test'&&(path==='simulate'||(path==='checkout'&&env.STRIPE_CONNECTED_ACCOUNT_ID)))return json({error:'This deposit rescue requires a genuine platform Stripe test replacement payment.'},409);
  if(path==='release'){if(row.status!=='cancelled')return json({error:'This slot has already been released.'},409);const price=Number(body.price);if(!Number.isInteger(price)||price<1000||price>50000)return json({error:'Set a price between S$10 and S$500.'},400);await db(env).prepare("UPDATE slots SET status='released',price=? WHERE id=? AND status='cancelled'").bind(price,row.id).run();await ensureLink(env,row.id);await log(env,demo,'Slot link created · ready to share on WhatsApp · '+row.business,row.id);}
  else if(path==='share'){if(row.status!=='released')return json({error:'Release this slot before creating a link.'},409);await ensureLink(env,row.id);await log(env,demo,'Slot link ready · no WhatsApp message sent',row.id);}
  else if(path==='withdraw'){if(row.status!=='released')return json({error:'Only an unbooked slot can be withdrawn.'},409);await db(env).prepare("UPDATE slots SET status='cancelled' WHERE id=? AND status='released'").bind(row.id).run();await log(env,demo,'Offer withdrawn · no fee',row.id);}
@@ -141,7 +246,13 @@ export async function handle(request:Request,env:Env){try{const url=new URL(requ
  await db(env).prepare('UPDATE slots SET checkout=?,connected=? WHERE id=? AND hold=?').bind(cs.id,env.STRIPE_CONNECTED_ACCOUNT_ID?1:0,row.id,hold).run();await log(env,demo,'Stripe Checkout created · slot reserved for 30 minutes',row.id);return json({url:cs.url});}}
  else if(path==='verify'){if(!row.checkout||row.checkout!==body.sessionId)return json({error:'Checkout does not belong to this booking.'},400);const cs=await stripe(env).checkout.sessions.retrieve(row.checkout);const paid=await fulfill(env,cs);return json({...await snapshot(env,demo),notice:paid?'Stripe payment verified. Your booking is confirmed.':'Payment is not confirmed yet. Please refresh shortly.'});}
  else if(path==='cancel-checkout'){if(row.status==='holding'&&row.checkout){const cs=await stripe(env).checkout.sessions.retrieve(row.checkout);if(cs.payment_status==='paid')await fulfill(env,cs);else{if(cs.status==='open')await stripe(env).checkout.sessions.expire(cs.id);const changed=await db(env).prepare("UPDATE slots SET status='released',hold=NULL,hold_until=NULL,checkout=NULL,customer=NULL,mode=NULL WHERE id=? AND status='holding' AND hold=? AND checkout=?").bind(row.id,row.hold,row.checkout).run();if(changed.meta.changes)await log(env,demo,'Checkout cancelled · slot available again',row.id);}}}
- else if(path==='complete'){const changed=await db(env).prepare("UPDATE slots SET status='completed' WHERE id=? AND status='paid'").bind(row.id).run();if(!changed.meta.changes)return json({error:'Only a paid upcoming booking can be completed.'},409);await log(env,demo,'Appointment completed · recovered revenue recorded',row.id);}
+ else if(path==='complete'){
+  if(rescue?.mode==='stripe_test'&&(row.mode!=='stripe_test'||row.connected||env.STRIPE_CONNECTED_ACCOUNT_ID))return json({error:'A Stripe deposit rescue requires a paid platform Stripe replacement before completion.'},409);
+  const changed=await db(env).prepare("UPDATE slots SET status='completed' WHERE id=? AND status='paid'").bind(row.id).run();
+  if(!changed.meta.changes&&!(rescue&&(await slotFor(env,demo,row.id))?.status==='completed'))return json({error:'Only a paid upcoming booking can be completed.'},409);
+  if(changed.meta.changes)await log(env,demo,'Appointment completed · recovered revenue recorded',row.id);
+  if(rescue)await settleRescue(env,(await slotFor(env,demo,row.id))!);
+ }
  else if(path==='refund'){if(row.status!=='paid')return json({error:'This demo refunds upcoming paid bookings only.'},409);const changed=await db(env).prepare("UPDATE slots SET status='refund_pending',refund=NULL WHERE id=? AND status='paid'").bind(row.id).run();if(!changed.meta.changes)return json({error:'Refund already started.'},409);
  if(row.mode==='simulation'){await db(env).prepare("UPDATE slots SET status='refunded' WHERE id=?").bind(row.id).run();await log(env,demo,'Simulation: full refund · no fee earned',row.id);}
  else {try{if(!row.payment)throw new Error('Payment record missing. Contact the demo owner.');const refund=await stripe(env).refunds.create({payment_intent:row.payment,...(row.connected?{reverse_transfer:true}:{})},{idempotencyKey:`refund-${row.payment}-${row.refund||'initial'}`});await db(env).prepare("UPDATE slots SET refund=? WHERE id=? AND status='refund_pending' AND refund IS NULL").bind(refund.id,row.id).run();await applyRefund(env,row,refund);await refreshRefund(env,(await slotFor(env,demo,row.id))!);await log(env,demo,'Stripe refund '+refund.status,row.id);}catch(error){await db(env).prepare("UPDATE slots SET status='paid',refund=? WHERE id=? AND status='refund_pending' AND refund IS NULL").bind(row.refund,row.id).run();throw error;}}}

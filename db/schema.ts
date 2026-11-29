@@ -2,6 +2,12 @@ import { sqliteTable, text, integer, uniqueIndex } from 'drizzle-orm/sqlite-core
 export const demos = sqliteTable('demos', { id: text('id').primaryKey(), created: integer('created').notNull() });
 export const publicCache = sqliteTable('public_cache',{key:text('key').primaryKey(),payload:text('payload').notNull(),expires:integer('expires').notNull()});
 export const slotLinks = sqliteTable('slot_links',{token:text('token').primaryKey(),slot:text('slot').notNull().unique(),created:integer('created').notNull()});
+export const depositRescues = sqliteTable('deposit_rescues', {
+ slot: text('slot').primaryKey(), customerToken: text('customer_token').notNull().unique(),
+ deposit: integer('deposit').notNull(), mode: text('mode').notNull(), status: text('status').notNull(),
+ payment: text('payment'), refund: text('refund'), refundAttempt: integer('refund_attempt').notNull().default(0),
+ created: integer('created').notNull(),
+});
 export const slots = sqliteTable('slots', {
  id: text('id').primaryKey(), demo: text('demo').notNull(), business: text('business').notNull(),
  service: text('service').notNull(), category: text('category').notNull(), area: text('area').notNull(),
