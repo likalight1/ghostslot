@@ -1,11 +1,14 @@
 import Stripe from 'stripe';
+import {publicWhatsApp,whatsappPreference,whatsappStatus,whatsappWebhook,syncNotifications,dispatchNotifications,notificationView} from './notifications';
+import {schedulerIdentity,type SchedulerEnv} from './scheduler-auth';
+import type {WhatsAppEnv} from './whatsapp';
 import { sampleSlots, tomorrow, categories, serviceCategories, areas, matches, minutes, fee, type Slot, type Want, type DepositRescue, type RescueStatus, type Automation, type AutoOffer } from './model';
 
-type Env={DB?:D1Database;STRIPE_SECRET_KEY?:string;STRIPE_WEBHOOK_SECRET?:string;STRIPE_CONNECTED_ACCOUNT_ID?:string;APP_URL?:string};
+type Env=WhatsAppEnv&SchedulerEnv&{WHATSAPP_TWILIO_SANDBOX_JOIN_CODE?:string;WHATSAPP_MAX_DAILY_MESSAGES?:string;DB?:D1Database;STRIPE_SECRET_KEY?:string;STRIPE_WEBHOOK_SECRET?:string;STRIPE_CONNECTED_ACCOUNT_ID?:string;APP_URL?:string};
 const json=(data:unknown,status=200,headers:Record<string,string>={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...headers}});
 const id=()=>crypto.randomUUID();
 const ready=(env:Env)=>Boolean(env.STRIPE_SECRET_KEY&&/^(sk_test_|rk_test_|rkcs_test_)/.test(env.STRIPE_SECRET_KEY));
-function stripe(env:Env){if(!ready(env))throw new Error('Stripe test mode is not configured. Use simulation or add STRIPE_SECRET_KEY.');return new Stripe(env.STRIPE_SECRET_KEY!,{httpClient:Stripe.createFetchHttpClient(),maxNetworkRetries:2});}
+function stripe(env:Env){if(!ready(env))throw new Error('Stripe test mode is not configured. Use simulation or add STRIPE_SECRET_KEY.');return new Stripe(env.STRIPE_SECRET_KEY!,{httpClient:Stripe.createFetchHttpClient(),maxNetworkRetries:2,timeout:10000});}
 function db(env:Env){if(!env.DB)throw new Error('Database not configured. Apply the included database migration.');return env.DB;}
 async function log(env:Env,demo:string,label:string,slot:string|null=null,eventId=id()){await db(env).prepare('INSERT OR IGNORE INTO events (id,demo,slot,label,at) VALUES (?,?,?,?,?)').bind(eventId,demo,slot,label,Date.now()).run();}
 async function seed(env:Env){const demo=id(),date=tomorrow(),database=db(env);const statements=[database.prepare('INSERT INTO demos (id,created) VALUES (?,?)').bind(demo,Date.now())];
@@ -85,7 +88,7 @@ async function publicWaitlist(request:Request,env:Env){
  if(!business)return json({error:'This business waitlist could not be found.'},404);
  if(request.method==='GET'){
   const services=(await db(env).prepare('SELECT * FROM services WHERE demo=? AND active=1 ORDER BY rowid').bind(business.demo).all<ServiceRow>()).results;
-  return json({business:businessView(business),services:services.map(serviceView)});
+  return json({business:businessView(business),services:services.map(serviceView),whatsapp:publicWhatsApp(env)});
  }
  if(request.method!=='POST')return json({error:'Not found'},405);const body=await readInput(request);
  const service=await db(env).prepare('SELECT * FROM services WHERE id=? AND demo=? AND active=1').bind(String(body.serviceId||''),business.demo).first<ServiceRow>();
@@ -95,6 +98,7 @@ async function publicWaitlist(request:Request,env:Env){
  const customerToken=id(),requestId=id();
  const created=await db(env).prepare('INSERT INTO requests (id,demo,name,category,area,date,start,end,budget,service_id,consent_at,active,customer_token) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,? WHERE EXISTS (SELECT 1 FROM services WHERE id=? AND demo=? AND active=1)').bind(requestId,business.demo,body.name.trim(),service.category,business.area,body.date,body.start,body.end,body.budget,service.id,Date.now(),customerToken,service.id,business.demo).run();
  if(!created.meta.changes)return json({error:'This service was archived before your request could be saved.'},409);
+ if(body.whatsappConsent===true)await whatsappPreference(env,requestId,true);
  // Customer signup never replaces the merchant session cookie.
  return json({customerToken});
 }
@@ -105,14 +109,17 @@ async function publicWaitlistStatus(request:Request,env:Env){
  const business=await businessFor(env,want.demo),service=await db(env).prepare('SELECT * FROM services WHERE id=? AND demo=?').bind(want.service_id,want.demo).first<ServiceRow>();
  if(!business||!service)return json({error:'This request is unavailable.'},404);
  if(request.method==='POST'){
-  const body=await readInput(request);if(body.action!=='leave')return json({error:'Only leaving this waitlist is supported.'},400);
-  await db(env).prepare('UPDATE requests SET active=0,consent_at=NULL WHERE id=?').bind(want.id).run();
+  const body=await readInput(request);
+  if(body.action==='leave'){await db(env).prepare('UPDATE requests SET active=0,consent_at=NULL WHERE id=?').bind(want.id).run();await whatsappPreference(env,want.id,false);}
+  else if(body.action==='whatsapp-enable'&&body.consent===true&&want.active&&want.consent_at){await whatsappPreference(env,want.id,true);}
+  else if(body.action==='whatsapp-disable'){await whatsappPreference(env,want.id,false);}
+  else return json({error:'Choose leave, or explicitly enable/disable WhatsApp for an active request.'},400);
  }else if(request.method!=='GET')return json({error:'Not found'},405);
  const slots=(await db(env).prepare("SELECT * FROM slots WHERE demo=? AND service_id=? AND source='business'").bind(want.demo,service.id).all<Slot>()).results;
  for(const row of slots){await refreshHold(env,row);await advanceAuto(env,(await slotFor(env,row.demo,row.id))!);}
  want=(await db(env).prepare('SELECT * FROM requests WHERE id=?').bind(want.id).first<Want>())!;
- const offers=(await db(env).prepare('SELECT auto_offers.token,auto_offers.status,auto_offers.expires_at,slots.service,slots.date,slots.time,slots.price,auto_campaigns.status AS campaign_status,CASE WHEN auto_offers.hold IS NOT NULL AND auto_offers.hold=slots.hold THEN slots.status ELSE NULL END AS booking_status FROM auto_offers JOIN slots ON slots.id=auto_offers.slot JOIN auto_campaigns ON auto_campaigns.slot=slots.id WHERE auto_offers.request=? AND slots.demo=? ORDER BY slots.date,slots.time').bind(want.id,want.demo).all<{token:string;status:string;expires_at:number|null;service:string;date:string;time:string;price:number;campaign_status:string;booking_status:string|null}>()).results;
- return json({business:businessView(business),request:{name:want.name,date:want.date,start:want.start,end:want.end,budget:want.budget,active:Boolean(want.active),fulfilled:offers.some(x=>x.status==='claimed'&&['paid','completed'].includes(x.booking_status||'')),service:{name:service.name,category:service.category,duration:service.duration,price:service.price}},offers:offers.map(x=>({token:x.token,status:x.status,expiresAt:x.expires_at,service:x.service,date:x.date,time:x.time,price:x.price,campaignStatus:x.campaign_status,...(x.booking_status?{bookingStatus:x.booking_status}:{})}))});
+ const offers=(await db(env).prepare('SELECT auto_offers.id,auto_offers.token,auto_offers.status,auto_offers.expires_at,slots.service,slots.date,slots.time,slots.price,auto_campaigns.status AS campaign_status,CASE WHEN auto_offers.hold IS NOT NULL AND auto_offers.hold=slots.hold THEN slots.status ELSE NULL END AS booking_status FROM auto_offers JOIN slots ON slots.id=auto_offers.slot JOIN auto_campaigns ON auto_campaigns.slot=slots.id WHERE auto_offers.request=? AND slots.demo=? ORDER BY slots.date,slots.time').bind(want.id,want.demo).all<{id:string;token:string;status:string;expires_at:number|null;service:string;date:string;time:string;price:number;campaign_status:string;booking_status:string|null}>()).results;
+ return json({business:businessView(business),whatsapp:await whatsappStatus(env,want.id,token),request:{name:want.name,date:want.date,start:want.start,end:want.end,budget:want.budget,active:Boolean(want.active),fulfilled:offers.some(x=>x.status==='claimed'&&['paid','completed'].includes(x.booking_status||'')),service:{name:service.name,category:service.category,duration:service.duration,price:service.price}},offers:await Promise.all(offers.map(async x=>({notification:await notificationView(env,x.id),token:x.token,status:x.status,expiresAt:x.expires_at,service:x.service,date:x.date,time:x.time,price:x.price,campaignStatus:x.campaign_status,...(x.booking_status?{bookingStatus:x.booking_status}:{})})))});
 }
 type CampaignRow={slot:string;status:Automation['status'];window_seconds:number;paused_at:number|null;created:number};
 type OfferRow={id:string;slot:string;request:string;name:string;position:number;status:AutoOffer['status'];token:string;expires_at:number|null;reason:string|null;hold:string|null};
@@ -125,8 +132,18 @@ async function appendBusinessOffers(env:Env,slot:Slot){
  for(const want of wants)await db(env).prepare("INSERT OR IGNORE INTO auto_offers (id,slot,request,name,position,status,token) SELECT ?,?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM auto_offers WHERE slot=?),'queued',? WHERE EXISTS (SELECT 1 FROM requests WHERE id=? AND active=1 AND consent_at IS NOT NULL) AND EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=? AND status IN ('running','exhausted'))").bind(id(),slot.id,want.id,want.name,slot.id,id(),want.id,slot.id).run();
  await db(env).prepare("UPDATE auto_campaigns SET status='running' WHERE slot=? AND status='exhausted' AND EXISTS (SELECT 1 FROM auto_offers WHERE slot=? AND status='queued')").bind(slot.id,slot.id).run();
 }
-// Demo scheduler: reads advance durable offers. No messages or background jobs are sent.
+// Reads and the authenticated background worker share the same durable state machine.
 async function advanceAuto(env:Env,slot:Slot){
+ try{await advanceAutoState(env,slot);}finally{if(slot.source==='business')await syncNotifications(env,slot.id);}
+}
+async function advanceAutoState(env:Env,slot:Slot){
+ if(slot.source==='business'&&slot.status==='released'&&new Date(slot.date+'T'+slot.time+':00+08:00').getTime()<=Date.now()){
+  await db(env).batch([
+   db(env).prepare("UPDATE auto_campaigns SET status='stopped',paused_at=NULL WHERE slot=? AND status IN ('running','paused','exhausted')").bind(slot.id),
+   db(env).prepare("UPDATE auto_offers SET status='closed',reason='Appointment time has passed',expires_at=NULL WHERE slot=? AND status IN ('queued','offered')").bind(slot.id),
+  ]);return;
+ }
+
  await appendBusinessOffers(env,slot);
  const campaign=await campaignFor(env,slot.id);if(!campaign)return;
  await db(env).prepare("UPDATE auto_offers SET status='closed',reason='Customer left the waitlist',expires_at=NULL WHERE slot=? AND status IN ('queued','offered') AND EXISTS (SELECT 1 FROM requests WHERE id=auto_offers.request AND (active=0 OR (?='business' AND consent_at IS NULL))) AND NOT EXISTS (SELECT 1 FROM slots WHERE id=auto_offers.slot AND status IN ('holding','paid','completed','refund_pending','refunded') AND hold=auto_offers.hold)").bind(slot.id,slot.source).run();
@@ -151,7 +168,7 @@ async function advanceAuto(env:Env,slot:Slot){
  await db(env).prepare("UPDATE auto_offers SET status='offered',reason='Offer ready in customer portal; no message sent',expires_at=? WHERE id=(SELECT id FROM auto_offers WHERE slot=? AND status='queued' AND EXISTS (SELECT 1 FROM requests WHERE id=auto_offers.request AND active=1 AND (?<>'business' OR consent_at IS NOT NULL)) ORDER BY position LIMIT 1) AND NOT EXISTS (SELECT 1 FROM auto_offers WHERE slot=? AND status='offered') AND EXISTS (SELECT 1 FROM slots WHERE id=? AND status='released') AND EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=? AND status='running')").bind(now+campaign.window_seconds*1000,slot.id,slot.source,slot.id,slot.id,slot.id).run();
  await db(env).prepare("UPDATE auto_campaigns SET status='exhausted' WHERE slot=? AND status='running' AND NOT EXISTS (SELECT 1 FROM auto_offers WHERE slot=? AND status IN ('queued','offered')) AND EXISTS (SELECT 1 FROM slots WHERE id=? AND status='released')").bind(slot.id,slot.id,slot.id).run();
 }
-async function automationView(env:Env,slot:string):Promise<Automation|null>{const campaign=await campaignFor(env,slot);if(!campaign)return null;const offers=await offersFor(env,slot);return {status:campaign.status,windowSeconds:campaign.window_seconds,eligibleCount:offers.length,offers:offers.map(x=>({id:x.id,name:x.name,status:x.status,token:x.token,expiresAt:x.expires_at,reason:x.reason}))};}
+async function automationView(env:Env,slot:string):Promise<Automation|null>{const campaign=await campaignFor(env,slot);if(!campaign)return null;const offers=await offersFor(env,slot);return {status:campaign.status,windowSeconds:campaign.window_seconds,eligibleCount:offers.length,offers:await Promise.all(offers.map(async x=>({id:x.id,name:x.name,status:x.status,token:x.token,expiresAt:x.expires_at,reason:x.reason,notification:await notificationView(env,x.id)})))};}
 async function startAuto(env:Env,slot:Slot,seconds:unknown){
  if(![20,60,300].includes(Number(seconds)))return json({error:'Choose a 20, 60 or 300 second demo offer window.'},400);
  if(await rescueFor(env,slot.id))return json({error:'Automatic refill and Deposit Rescue use separate demo appointments. Reset to switch.'},409);
@@ -164,8 +181,8 @@ async function startAuto(env:Env,slot:Slot,seconds:unknown){
   db(env).prepare("UPDATE slots SET status='released' WHERE id=? AND status='cancelled' AND EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=slots.id)").bind(slot.id),
  ]);
  if(!await campaignFor(env,slot.id))return json({error:'This appointment changed before automatic refill could start.'},409);
- await ensureLink(env,slot.id);await log(env,slot.demo,slot.source==='business'?'Automatic refill started · consented service-specific requests · no messages sent':'Automatic refill started · opted-in demo contacts only · no messages sent',slot.id);
- return json({...await snapshot(env,slot.demo),notice:'Matching requests queued. Offers advance when these pages refresh; no messages are sent.'});
+ await ensureLink(env,slot.id);await log(env,slot.demo,slot.source==='business'?'Automatic refill started · consented service-specific requests':'Automatic refill started · opted-in demo contacts only · no messages sent',slot.id);
+ return json({...await snapshot(env,slot.demo),notice:slot.source==='business'?'Matching requests queued. Connected WhatsApp customers can receive their offer; check delivery status.':'Sample offers queued. No real messages are sent.'});
 }
 async function publicOffer(request:Request,env:Env){
  const token=new URL(request.url).searchParams.get('token')||'';
@@ -185,7 +202,7 @@ async function publicOffer(request:Request,env:Env){
  const campaign=(await campaignFor(env,slot.id))!,own=Boolean(slot.hold&&slot.hold===offer.hold&&slot.hold===claimCookie(request));
  const active=campaign.status==='running'&&offer.status==='offered'&&slot.status==='released'&&Boolean(offer.expires_at&&offer.expires_at>Date.now());
  const link=active||own?await db(env).prepare('SELECT token FROM slot_links WHERE slot=?').bind(slot.id).first<{token:string}>():null;
- return json({slot:publicSlot(slot),offer:{name:offer.name,status:offer.status,expiresAt:offer.expires_at,reason:offer.reason},claimToken:link?.token||null,stripeReady:ready(env),automationStatus:campaign.status,ownBooking:own,checkoutPending:slot.status==='holding'});
+ return json({slot:publicSlot(slot),offer:{name:offer.name,status:offer.status,expiresAt:offer.expires_at,reason:offer.reason,notification:await notificationView(env,offer.id)},claimToken:link?.token||null,stripeReady:ready(env),automationStatus:campaign.status,ownBooking:own,checkoutPending:slot.status==='holding'});
 }
 type RescueRow={slot:string;customer_token:string;deposit:number;mode:'stripe_test'|'simulation';status:RescueStatus;payment:string|null;refund:string|null;refund_attempt:number;created:number};
 const rescueFor=(env:Env,slot:string)=>db(env).prepare('SELECT * FROM deposit_rescues WHERE slot=?').bind(slot).first<RescueRow>();
@@ -304,7 +321,8 @@ async function snapshot(env:Env,demo:string){let rows=(await db(env).prepare('SE
  const rescues=(await db(env).prepare('SELECT * FROM deposit_rescues WHERE slot IN (SELECT id FROM slots WHERE demo=?)').bind(demo).all<RescueRow>()).results;
  const automations=await Promise.all(rows.map(row=>automationView(env,row.id)));
  const business=await businessFor(env,demo),services=(await db(env).prepare('SELECT * FROM services WHERE demo=? ORDER BY rowid').bind(demo).all<ServiceRow>()).results;
- return {business:business?{...businessView(business),waitlistToken:business.public_token}:null,services:services.map(s=>({...serviceView(s),active:Boolean(s.active)})),slots:rows.map(({hold,checkout,payment,refund,...row},index)=>{const rescue=rescues.find(x=>x.slot===row.id);return {...row,checkoutPending:Boolean(checkout),share_token:links.find(x=>x.slot===row.id)?.token||null,rescue:rescue?rescueView(rescue):null,automation:automations[index]};}),requests:requests.map(({customer_token,...want})=>({...want,active:Boolean(want.active)})),events,stripeReady:ready(env),connectReady:Boolean(env.STRIPE_CONNECTED_ACCOUNT_ID),webhookReady:Boolean(env.STRIPE_WEBHOOK_SECRET)};
+ if(business)await dispatchNotifications(env);
+ return {business:business?{...businessView(business),waitlistToken:business.public_token,whatsapp:publicWhatsApp(env),scheduler:await schedulerStatus(env)}:null,services:services.map(s=>({...serviceView(s),active:Boolean(s.active)})),slots:rows.map(({hold,checkout,payment,refund,...row},index)=>{const rescue=rescues.find(x=>x.slot===row.id);return {...row,checkoutPending:Boolean(checkout),share_token:links.find(x=>x.slot===row.id)?.token||null,rescue:rescue?rescueView(rescue):null,automation:automations[index]};}),requests:requests.map(({customer_token,...want})=>({...want,active:Boolean(want.active)})),events,stripeReady:ready(env),connectReady:Boolean(env.STRIPE_CONNECTED_ACCOUNT_ID),webhookReady:Boolean(env.STRIPE_WEBHOOK_SECRET)};
 }
 async function webhook(request:Request,env:Env){if(!ready(env)||!env.STRIPE_WEBHOOK_SECRET)return json({error:'Webhook not configured'},503);let event:Stripe.Event;try{event=await stripe(env).webhooks.constructEventAsync(await request.text(),request.headers.get('stripe-signature')||'',env.STRIPE_WEBHOOK_SECRET,undefined,Stripe.createSubtleCryptoProvider());}catch{return json({error:'Invalid Stripe signature'},400);}if(event.livemode)return json({error:'Live events are not accepted by this demo'},400);
  if(await db(env).prepare('SELECT id FROM events WHERE id=?').bind(event.id).first())return json({received:true,duplicate:true});
@@ -378,7 +396,43 @@ async function publicClaim(request:Request,env:Env){
  }catch(error){await db(env).prepare("UPDATE slots SET status='released',hold=NULL,hold_until=NULL,customer=NULL,mode=NULL WHERE id=? AND hold=? AND status='holding'").bind(row.id,hold).run();throw error;}
 }
 
+async function schedulerStatus(env:Env){
+ const last=await db(env).prepare("SELECT value,at FROM worker_state WHERE key='refill_last_run'").first<{value:string;at:number}>();
+ const enabled=env.REFILL_SCHEDULER_ENABLED==='1';
+ return {enabled,healthy:Boolean(enabled&&last&&last.value==='ok'&&Date.now()-last.at<15*60000),lastRun:last?.at||null,intervalMinutes:5};
+}
+// Called only after authenticating an unattended job, or directly by offline tests.
+// Bounded batches and a durable lease protect repeated/concurrent scheduler runs.
+export async function runBackgroundRefill(env:Env){
+ const now=Date.now(),lock=id(),database=db(env);
+ await database.prepare("INSERT OR IGNORE INTO worker_state (key,value,at) VALUES ('refill_lock','',0)").run();
+ const acquired=await database.prepare("UPDATE worker_state SET value=?,at=? WHERE key='refill_lock' AND at<?").bind(lock,now+120000,now).run();
+ if(!acquired.meta.changes)return {busy:true,processed:0,errors:0,attempted:0,accepted:0};
+ let processed=0,errors=0,expiredOffers=0,delivery={attempted:0,accepted:0};
+ try{
+  const rows=(await database.prepare("SELECT s.* FROM slots s JOIN auto_campaigns c ON c.slot=s.id WHERE s.source='business' AND (c.status IN ('running','exhausted','paused') OR s.status='holding') ORDER BY c.last_tick,c.created LIMIT 40").all<Slot>()).results;
+  for(const row of rows){
+   if(Date.now()-now>30000)break;
+   try{const before=await database.prepare("SELECT COUNT(*) AS n FROM auto_offers WHERE slot=? AND status='expired'").bind(row.id).first<{n:number}>();await refreshHold(env,row);await advanceAuto(env,(await slotFor(env,row.demo,row.id))!);const after=await database.prepare("SELECT COUNT(*) AS n FROM auto_offers WHERE slot=? AND status='expired'").bind(row.id).first<{n:number}>();expiredOffers+=Math.max(0,(after?.n||0)-(before?.n||0));processed++;}catch{errors++;}
+   await database.prepare('UPDATE auto_campaigns SET last_tick=? WHERE slot=?').bind(Date.now(),row.id).run();
+  }
+  try{delivery=await dispatchNotifications(env,10);}catch{errors++;}
+  await database.prepare("INSERT INTO worker_state (key,value,at) VALUES ('refill_last_run',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,at=excluded.at").bind(errors?'partial_failure':'ok',Date.now()).run();
+  await database.prepare('DELETE FROM job_tokens WHERE expires<?').bind(Date.now()-86400000).run();
+  return {processed,errors,expiredOffers,...delivery};
+ }finally{await database.prepare("UPDATE worker_state SET at=0 WHERE key='refill_lock' AND value=?").bind(lock).run();}
+}
+async function backgroundEndpoint(request:Request,env:Env){
+ if(request.method!=='POST')return json({error:'POST required'},405);
+ const identity=await schedulerIdentity(request,env);if(!identity)return json({error:'Valid scheduler identity required'},401);
+ const fresh=await db(env).prepare('INSERT OR IGNORE INTO job_tokens (id,expires) VALUES (?,?)').bind(identity.jti,identity.expires).run();
+ if(!fresh.meta.changes)return json({error:'Scheduler token already used'},409);
+ return json(await runBackgroundRefill(env));
+}
 export async function handle(request:Request,env:Env){try{const url=new URL(request.url),path=url.pathname.replace('/api/','');
+ if(path==='internal/refill')return await backgroundEndpoint(request,env);
+ if(path==='whatsapp/meta')return await whatsappWebhook(request,env,'meta');
+ if(path==='whatsapp/twilio')return await whatsappWebhook(request,env,'twilio');
  if(path==='webhook'&&request.method==='POST')return await webhook(request,env);
  if(request.method==='POST'&&request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Origin not allowed'},403);
  if(path==='claim')return await publicClaim(request,env);

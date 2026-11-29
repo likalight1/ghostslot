@@ -1,0 +1,34 @@
+name: GhostSlot background refill
+on:
+  schedule:
+    - cron: '2-59/5 * * * *'
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+concurrency:
+  group: ghostslot-background-refill
+  cancel-in-progress: false
+jobs:
+  refill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Advance due offers and dispatch consented WhatsApp notifications
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const endpoint='https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/api/internal/refill';
+          const tokenUrl=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          tokenUrl.searchParams.set('audience',endpoint);
+          const auth=await fetch(tokenUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},signal:AbortSignal.timeout(15000)});
+          if(!auth.ok)throw new Error('GitHub identity request failed: '+auth.status);
+          const {value}=await auth.json();
+          if(!value)throw new Error('GitHub identity token missing');
+          console.log('::add-mask::'+value);
+          const result=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+value,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});
+          if(!result.ok)throw new Error('Refill job failed: '+result.status);
+          const summary=await result.json();
+          console.log(JSON.stringify(summary));
+          if(summary.errors)throw new Error('Some campaigns need another reconciliation; see dashboard health.');
+          JS

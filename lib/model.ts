@@ -1,6 +1,7 @@
 export type RescueStatus = 'setup_pending'|'setup_failed'|'held'|'refund_pending'|'refunded'|'refund_failed';
 export type DepositRescue = {deposit:number;mode:'stripe_test'|'simulation';status:RescueStatus;customerToken:string;refundStatus:'not_requested'|'pending'|'succeeded'|'failed'};
-export type AutoOffer = {id:string;name:string;status:'queued'|'offered'|'expired'|'declined'|'claimed'|'closed';token:string;expiresAt:number|null;reason:string|null};
+export type NotificationState={status:'pending'|'sending'|'accepted'|'sent'|'delivered'|'read'|'failed'|'unknown'|'cancelled';errorCode?:string};
+export type AutoOffer = {notification?:NotificationState|null;id:string;name:string;status:'queued'|'offered'|'expired'|'declined'|'claimed'|'closed';token:string;expiresAt:number|null;reason:string|null};
 export type Automation = {status:'running'|'paused'|'filled'|'exhausted'|'stopped';windowSeconds:number;offers:AutoOffer[];eligibleCount:number};
 export type BusinessService={id:string;name:string;category:string;duration:number;price:number;active:boolean};
 export type BusinessProfile={name:string;area:string;waitlistToken:string};

@@ -4,7 +4,7 @@
 
 GhostSlot lets a business create an empty workspace, add its own services, collect customer waitlist requests and enter cancelled appointments. It matches consented requests for the exact service, business/area, date, time window and budget, offers the opening to one eligible customer at a time, advances after decline or expiry, and stops when someone pays. The business marks the service complete to record recovered booking value.
 
-This is a hackathon prototype with **Stripe test payments only**. Your entered business, services, cancellation records, preferences and in-app offers are persisted. Customers read their own private inbox; this is not merely a sample message preview. No email address or phone number is collected. **Outbound WhatsApp, SMS, email, contact import and external calendar synchronization are not connected.** Expiry advances on state and offer reads; no background scheduler progresses an unattended campaign. Creating a workspace does not verify a business identity or complete Stripe Connect onboarding.
+This is a hackathon prototype with **Stripe test payments only**. Your entered business, services, cancellation records, preferences and in-app offers are persisted. Customers read their own private inbox; this is not merely a sample message preview. No phone/email input is required at signup. Optional WhatsApp uses separate consent and signed inbound pairing; numbers stay server-side and appear masked. **Meta/Twilio adapters and an authenticated background job are implemented, but no sender is configured and live delivery is not verified.** GitHub schedules checks about every five minutes, subject to delay; initial hosted tick verification is pending. Page reads also check expiry. SMS/email, contact import and calendar synchronization are not connected. Creating a workspace does not verify a business identity or complete Stripe Connect onboarding.
 
 Businesses are the proposed paying customers: **S$20 per business per month, no GhostSlot booking commission**. Five subscribers would produce the first S$100 in monthly subscription revenue. Pricing, willingness to pay and retention are unvalidated; no paying customers or pilots are claimed, and subscription billing is not activated.
 
@@ -18,7 +18,7 @@ Businesses are the proposed paying customers: **S$20 per business per month, no 
 4. Share the business's **public waitlist link**, `/waitlist?token=…`. A customer chooses an exact service, date, available-from/until times, maximum budget and alias, and explicitly consents to storing preferences and showing offers. No email or phone number is collected.
 5. The customer saves their **private inbox link**, `/waitlist/status?token=…`. It shows persisted preferences and offers, polls while open and supports leaving the waitlist. Leaving does not cancel an existing booking. Anyone holding the private link can access the request; do not share it publicly.
 6. In the owner workspace, enter a cancelled appointment using one of your services, a date and time. This records the opening in GhostSlot; it does not cancel or synchronize an external booking.
-7. Start automatic refill. Eligible consented requests receive sequential in-app offers. Suitable customers joining later can enter matching on subsequent state checks. A decline or expired window advances to the next request; only one offer is active. No outbound notification is sent.
+7. Start automatic refill. Eligible consented requests receive sequential in-app offers. Suitable customers joining later can enter matching on subsequent state checks. A decline or expired window advances to the next request; only one offer is active. WhatsApp additionally requires an available sender, separate opt-in and verified pairing; otherwise customers use their private inbox.
 8. The customer opens their offer and pays through Stripe test Checkout. Checkout protects the slot and pauses offer progression; confirmed payment stops the campaign. Mark service completion to record booking value before costs.
 
 The owner restore link, public signup link, private customer inbox link and individual offer link have different purposes. Only the public signup link is intended for broad sharing. Production identity verification, account recovery and merchant payout onboarding remain future work.
@@ -40,8 +40,8 @@ The sample business and its supplied opt-in requests are fictional fixtures. The
 | Services and openings | Entered services and cancellation records; no external calendar import |
 | Matching | Exact service, active consented request, business/area, date, time window and budget; late joiners can qualify |
 | Offer sequence | One active offer; decline/expiry moves to the next eligible request on server reads |
-| Scheduling | Read-driven demo timing; no autonomous background scheduler |
-| Customer inbox | Persisted preferences/offers behind a private bearer link; no outbound WhatsApp/SMS/email |
+| Scheduling | GitHub job about every five minutes using short-lived OIDC; initial hosted tick verification pending. Runs may be delayed |
+| Customer inbox | Persisted private offers; optional verified WhatsApp pairing/receipts. Sender setup and live delivery pending; no SMS/email |
 | Checkout | Database-backed reservation, Stripe sandbox Checkout, verified amount/currency/metadata |
 | Payment confirmation | Signed webhooks and server-side return verification; payment stops further offers |
 | Recovery | Business completion records replacement value; refunds remain separate |
@@ -88,6 +88,8 @@ Open http://localhost:5173/setup. Apply each migration once; for an existing dat
 ```sh
 node scripts/test-server.mjs
 node scripts/test-live.mjs
+node scripts/test-whatsapp.mjs
+node scripts/test-background.mjs
 npx tsc --noEmit
 ```
 
@@ -121,7 +123,7 @@ We propose focused cancellation refill for businesses still chasing suitable cus
 
 Refund-if-resold policies also exist, including [Wildhive Callow Hall's policy](https://callowhallwildhive.onejourney.travel/cancellation-policy). Optional Deposit Rescue tests whether coordinating original payment, replacement and completion makes that easier; it is not a unique-policy claim.
 
-Before real-money pilots, add robust merchant identity/access recovery, suitable consent and notification controls, outbound delivery/retries, background scheduling, calendar synchronization, merchant-specific routing, reconciliation, support/abuse controls and agreed policies. The implemented preference-consent checkbox does not authorize outbound messaging. This prototype is not production ready.
+Before real-money pilots, add robust identity/access recovery, production sender onboarding, calendar connections, merchant-specific routing, reconciliation, support/abuse controls and agreed policies. WhatsApp has separate optional consent. One shared hackathon sender is not production multi-tenant onboarding. This prototype is not production ready.
 
 ## Supporting discovery
 
@@ -149,3 +151,11 @@ The secondary marketplace uses fictional inventory and a sample JSON feed. Impor
 [Stripe Checkout](https://docs.stripe.com/checkout/quickstart) · [Fulfillment](https://docs.stripe.com/checkout/fulfillment) · [Refunds](https://docs.stripe.com/refunds) · [Testing](https://docs.stripe.com/testing)
 
 Built for Hack the Halls: **Your First S$100**.
+
+## WhatsApp and background status
+
+The offline `scripts/test-whatsapp.mjs` and `scripts/test-background.mjs` suites pass without sending external messages. They cover configuration gating, signed inbound pairing/status callbacks, STOP, deduplication, uncertain sends, background progression and GitHub OIDC checks. Hosted tick verification and live WhatsApp delivery remain pending.
+
+Configure `REFILL_SCHEDULER_ENABLED=1` and the trusted `.github/workflows/refill.yml` job. OIDC uses short-lived identity tokens, not a shared cron secret. Check **Delivery & background** for the last successful authenticated tick.
+
+Follow [WHATSAPP-SETUP.md](WHATSAPP-SETUP.md). Provider acceptance or sent status is not proof of delivery; require a verified delivered/read callback. Outside the 24-hour reply window an approved template is required. Customers can disable alerts or send STOP. The current video covers sample recovery only, not WhatsApp or onboarding.

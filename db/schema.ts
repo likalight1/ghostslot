@@ -18,7 +18,7 @@ export const depositRescues = sqliteTable('deposit_rescues', {
 });
 export const autoCampaigns = sqliteTable('auto_campaigns', {
  slot:text('slot').primaryKey(),status:text('status').notNull(),windowSeconds:integer('window_seconds').notNull(),
- pausedAt:integer('paused_at'),created:integer('created').notNull(),
+ pausedAt:integer('paused_at'),created:integer('created').notNull(),lastTick:integer('last_tick').notNull().default(0),
 });
 export const autoOffers = sqliteTable('auto_offers', {
  id:text('id').primaryKey(),slot:text('slot').notNull(),request:text('request').notNull(),name:text('name').notNull(),
@@ -42,4 +42,25 @@ export const requests = sqliteTable('requests', {
 });
 export const events = sqliteTable('events', {
  id: text('id').primaryKey(), demo: text('demo').notNull(), slot: text('slot'), label: text('label').notNull(), at: integer('at').notNull(),
+});
+
+export const whatsappSubscriptions=sqliteTable('whatsapp_subscriptions',{
+ request:text('request').primaryKey(),phone:text('phone'),consentedAt:integer('consented_at'),connectedAt:integer('connected_at'),lastInbound:integer('last_inbound'),
+});
+export const notificationOutbox=sqliteTable('notification_outbox',{
+ offer:text('offer').primaryKey(),request:text('request').notNull(),status:text('status').notNull(),providerId:text('provider_id').unique(),
+ errorCode:text('error_code'),attempts:integer('attempts').notNull().default(0),leaseUntil:integer('lease_until'),nextAttempt:integer('next_attempt').notNull().default(0),
+ created:integer('created').notNull(),updated:integer('updated').notNull(),
+});
+export const notificationReceipts=sqliteTable('notification_receipts',{
+ id:text('id').primaryKey(),status:text('status').notNull(),rank:integer('rank').notNull(),errorCode:text('error_code'),at:integer('at').notNull(),
+});
+export const workerState=sqliteTable('worker_state',{
+ key:text('key').primaryKey(),value:text('value').notNull(),at:integer('at').notNull(),
+});
+export const jobTokens=sqliteTable('job_tokens',{
+ id:text('id').primaryKey(),expires:integer('expires').notNull(),
+});
+export const inboundMessages=sqliteTable('inbound_messages',{
+ id:text('id').primaryKey(),received:integer('received').notNull(),
 });

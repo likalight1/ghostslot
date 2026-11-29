@@ -57,6 +57,13 @@
       "when": 1795933479621,
       "tag": "0007_parallel_sugar_man",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1795935188001,
+      "tag": "0008_flowery_guardian",
+      "breakpoints": true
     }
   ]
 }
