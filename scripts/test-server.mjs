@@ -471,6 +471,127 @@ try {
   assert.equal(beforeRun,undefined);assert.equal((await api('state',undefined,platform)).data.slots[0].status,'released');
   console.log('PASS: automatic matching, sequential expiry/decline, pause/resume/stop, stale and omitted-offer protection, atomic claims, Checkout hold ownership, paid stop, durable restart and rescue exclusion.');
   }
+  {
+  const platform={STRIPE_CONNECTED_ACCOUNT_ID:undefined};
+  const publicCall=async(path,token,body,visitorCookie='')=>{
+    const response=await handle(new Request('https://ghostslot.example/api/'+path+'?token='+token,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Origin:'https://ghostslot.example',cookie:visitorCookie},body:body?JSON.stringify(body):undefined}),{...env,...platform});
+    return {status:response.status,data:await response.json(),setCookie:response.headers.get('set-cookie')};
+  };
+  const claim=async(slot,offer,action,visitorCookie='',extra={})=>{
+    const response=await handle(new Request('https://ghostslot.example/api/claim?token='+slot.share_token+'&offer='+offer.token,{method:action?'POST':'GET',headers:{'Content-Type':'application/json',Origin:'https://ghostslot.example',cookie:visitorCookie},body:action?JSON.stringify({action,name:offer.name,accepted:true,expectedPrice:slot.price,...extra}):undefined}),{...env,...platform});
+    return {status:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]||''};
+  };
+  assert.equal((await api('business-create',{name:' ',area:'Marsiling'},platform)).status,400);
+  const createdA=await api('business-create',{name:'Linden Lessons',area:'Marsiling'},platform);
+  assert.equal(createdA.status,200);assert.deepEqual(createdA.data.slots,[]);assert.deepEqual(createdA.data.requests,[]);assert.deepEqual(createdA.data.services,[]);
+  assert.equal(createdA.data.business.name,'Linden Lessons');assert.match(createdA.data.recoveryKey,/^gsr_[a-f0-9]{64}$/);
+  const cookieA=cookie,keyA=createdA.data.recoveryKey,tokenA=createdA.data.business.waitlistToken;
+  let serviceResult=await api('business-service',{name:'Maths coaching',category:'Tutoring',duration:60,price:8000},platform);assert.equal(serviceResult.status,200);
+  const serviceA=serviceResult.data.newService;
+  const serviceOther=(await api('business-service',{name:'Science coaching',category:'Tutoring',duration:60,price:8000},platform)).data.newService;
+  assert.equal((await api('business-service',{name:'Invalid',category:'Tutoring',duration:10,price:8000},platform)).status,400);
+  assert.equal((await api('reset',{},platform)).status,409);assert.equal(cookie,cookieA);
+  assert.equal((await api('request',{name:'Injected'},platform)).status,409);assert.equal((await api('import-feed',sampleFeed(),platform)).status,409);
+  const createdB=await api('business-create',{name:'Other Business',area:'Marsiling'},platform);const cookieB=cookie,tokenB=createdB.data.business.waitlistToken;
+  const serviceB=(await api('business-service',{name:'Maths coaching',category:'Tutoring',duration:60,price:8000},platform)).data.newService;
+  const date=new Date(Date.now()+48*3600000).toISOString().slice(0,10);
+  assert.equal((await api('business-cancellation',{serviceId:serviceA,date,time:'18:00'},platform)).status,404);
+  assert.equal((await api('service-archive',{serviceId:serviceA},platform)).status,404);
+  assert.equal((await api('business-resume',{key:'bad'},platform)).status,401);assert.equal(cookie,cookieB);
+  assert.equal((await api('business-resume',{key:keyA},platform)).data.business.name,'Linden Lessons');assert.equal(cookie,cookieA);
+  const rotated=await api('business-recovery',{},platform),newKey=rotated.data.recoveryKey;
+  assert.notEqual(newKey,keyA);assert.equal((await api('business-resume',{key:keyA},platform)).status,401);
+  assert.equal((await api('business-resume',{key:newKey},platform)).status,200);
+  const state=(await api('state',undefined,platform)).data;
+  assert.equal(JSON.stringify(state).includes('recovery_hash'),false);assert.equal(JSON.stringify(state).includes(newKey),false);
+  const storedHash=sqlite.prepare('SELECT recovery_hash FROM business_profiles WHERE public_token=?').get(tokenA).recovery_hash;assert.match(storedHash,/^[a-f0-9]{64}$/);assert.notEqual(storedHash,newKey);
+  const listing=await publicCall('waitlist',tokenA);assert.equal(listing.status,200);assert.equal(listing.setCookie,null);assert.equal(listing.data.services.length,2);
+  for(const field of ['demo','requests','recovery_hash','recoveryKey','customer_token'])assert.equal(listing.data[field],undefined);
+  assert.equal(listing.data.business.demo,undefined);assert.equal(listing.data.services.some(x=>x.id===serviceB),false);
+  const joinBody={serviceId:serviceA,name:'Taylor',date,start:'17:00',end:'20:00',budget:9000,consent:true};
+  assert.equal((await publicCall('waitlist',tokenB,joinBody)).status,404,'service belongs to another business');
+  for(const patch of [{consent:false},{consent:'true'},{date:'2027-02-30'},{date:'2020-01-01'},{date:'2099-01-01'},{start:'25:00'},{end:'17:30'},{budget:1}])assert.equal((await publicCall('waitlist',tokenA,{...joinBody,...patch})).status,400,JSON.stringify(patch));
+  const joined=await publicCall('waitlist',tokenA,joinBody,cookieA);assert.equal(joined.status,200);assert.equal(joined.setCookie,null);assert.equal(cookie,cookieA);
+  const privateA=joined.data.customerToken;assert.notEqual(privateA,tokenA);
+  await publicCall('waitlist',tokenA,{...joinBody,serviceId:serviceOther,name:'Different service'});
+  await publicCall('waitlist',tokenA,{...joinBody,name:'Lower budget',budget:7000});
+  await publicCall('waitlist',tokenA,{...joinBody,name:'Later only',start:'19:00',end:'21:00'});
+  await publicCall('waitlist',tokenB,{...joinBody,serviceId:serviceB,name:'Other tenant'});
+  assert.equal((await publicCall('waitlist-status',tokenA)).status,404);assert.equal((await publicCall('waitlist',privateA)).status,404);
+  for(const patch of [{date:'2027-02-30'},{date:'2099-01-01'},{time:'24:00'},{time:'23:30'},{date:'2020-01-01'}])assert.equal((await api('business-cancellation',{serviceId:serviceA,date,time:'18:00',...patch},platform)).status,400);
+  const cancellations=await Promise.all([1,2].map(()=>api('business-cancellation',{serviceId:serviceA,date,time:'18:00',price:1,name:'Injected'},platform)));
+  assert.equal(cancellations[0].status,200);assert.equal(cancellations[1].status,200);assert.equal(cancellations[0].data.newSlot,cancellations[1].data.newSlot);
+  let slot=cancellations[0].data.slots[0];assert.equal(slot.price,8000);assert.equal(slot.duration,60);assert.equal(slot.service,'Maths coaching');assert.equal(slot.source,'business');assert.equal(slot.service_id,serviceA);
+  assert.equal((await api('rescue-start',{slotId:slot.id,mode:'simulation'},platform)).status,409,'fixture rescue is never attached to entered business data');
+  slot=(await api('auto-start',{slotId:slot.id,windowSeconds:20},platform)).data.slots[0];assert.equal(slot.automation.eligibleCount,1);assert.equal(slot.automation.offers[0].name,'Taylor');
+  const offer=slot.automation.offers[0],offerPage=await publicCall('offer',offer.token);assert.equal(offerPage.data.slot.isSample,false);assert.equal(offerPage.data.slot.demo,undefined);
+  let privateState=await publicCall('waitlist-status',privateA);assert.equal(privateState.data.request.active,true);assert.equal(privateState.data.offers.length,1);assert.equal(privateState.data.offers[0].bookingStatus,undefined);
+  assert.equal(privateState.data.request.service.name,'Maths coaching');for(const field of ['demo','id','customer_token','recovery_hash']){assert.equal(privateState.data[field],undefined);assert.equal(privateState.data.request[field],undefined);}
+  const merchant=(await api('state',undefined,platform)).data;assert.equal(merchant.requests.every(x=>!('customer_token' in x)),true);
+  privateState=await publicCall('waitlist-status',privateA,{action:'leave'});assert.equal(privateState.data.request.active,false);assert.equal(privateState.data.offers[0].status,'closed');
+  assert.equal((await claim(slot,offer,'simulate')).status,409);
+  assert.equal((await api('state',undefined,platform)).data.slots[0].automation.status,'exhausted');
+  const late=await publicCall('waitlist',tokenA,{...joinBody,name:'Morgan'});privateState=await publicCall('waitlist-status',late.data.customerToken);
+  assert.equal(privateState.data.offers.length,1);assert.equal(privateState.data.offers[0].status,'offered');
+  slot=(await api('state',undefined,platform)).data.slots[0];assert.equal(slot.automation.status,'running');assert.deepEqual(slot.automation.offers.map(x=>x.status),['closed','offered']);
+  await publicCall('offer',privateState.data.offers[0].token,{action:'decline'});
+  assert.equal((await publicCall('waitlist-status',late.data.customerToken)).data.offers.length,1,'declined requests are not reoffered for the same cancellation');
+  assert.equal((await api('state',undefined,platform)).data.slots[0].automation.status,'exhausted');
+  const late2=await publicCall('waitlist',tokenA,{...joinBody,name:'Casey'});await publicCall('waitlist-status',late2.data.customerToken);
+  await api('auto-pause',{slotId:slot.id},platform);
+  assert.equal((await publicCall('waitlist-status',late2.data.customerToken)).data.offers[0].campaignStatus,'paused');
+  const duringPause=await publicCall('waitlist',tokenA,{...joinBody,name:'Riley'});assert.equal((await publicCall('waitlist-status',duringPause.data.customerToken)).data.offers.length,0);
+  await api('auto-stop',{slotId:slot.id},platform);
+  const afterStop=await publicCall('waitlist',tokenA,{...joinBody,name:'Jordan'});assert.equal((await publicCall('waitlist-status',afterStop.data.customerToken)).data.offers.length,0);
+  assert.equal((await api('state',undefined,platform)).data.slots[0].automation.status,'stopped');
+
+  // Leaving the waitlist preserves a payment already in progress and its receipt.
+  const nextCancellation=await api('business-cancellation',{serviceId:serviceA,date,time:'19:00'},platform);
+  slot=(await api('auto-start',{slotId:nextCancellation.data.newSlot,windowSeconds:20},platform)).data.slots.find(x=>x.id===nextCancellation.data.newSlot);
+  let active=slot.automation.offers.find(x=>x.status==='offered');const ownRequest=sqlite.prepare('SELECT requests.customer_token FROM requests JOIN auto_offers ON auto_offers.request=requests.id WHERE auto_offers.id=?').get(active.id);
+  const checkout=await claim(slot,active,'checkout');assert.equal(checkout.status,200);
+  privateState=await publicCall('waitlist-status',ownRequest.customer_token,{action:'leave'});assert.equal(privateState.data.request.active,false);assert.equal(privateState.data.offers.find(x=>x.token===active.token).bookingStatus,'holding');
+  assert.equal((await publicCall('offer',active.token)).data.offer.status,'offered');
+  const paid=[...sessions.values()].at(-1);paid.status='complete';paid.payment_status='paid';
+  assert.equal((await claim(slot,active,'verify',checkout.cookie,{sessionId:paid.id})).status,200);
+  privateState=await publicCall('waitlist-status',ownRequest.customer_token);assert.equal(privateState.data.offers.find(x=>x.token===active.token).status,'claimed');assert.equal(privateState.data.offers.find(x=>x.token===active.token).bookingStatus,'paid');
+
+  await api('service-archive',{serviceId:serviceOther},platform);assert.equal((await publicCall('waitlist',tokenA)).data.services.some(x=>x.id===serviceOther),false);
+  assert.equal((await publicCall('waitlist',tokenA,{...joinBody,serviceId:serviceOther})).status,404);
+  assert.equal((await api('business-cancellation',{serviceId:serviceOther,date,time:'18:00'},platform)).status,409);
+  const preservedCount=(await api('state',undefined,platform)).data.slots.length;
+  assert.equal((await api('demo-start',{},platform)).data.business,null);assert.equal((await api('state',undefined,platform)).data.slots.length,4);
+  assert.equal((await api('business-resume',{key:newKey},platform)).data.slots.length,preservedCount);
+  const proofBusiness=(await api('business-create',{name:'Receipt attribution',area:'Marsiling'},platform)).data;
+  const proofService=(await api('business-service',{name:'Maths',category:'Tutoring',duration:60,price:8000},platform)).data.newService;
+  const proofBody={...joinBody,serviceId:proofService};
+  const firstCustomer=(await publicCall('waitlist',proofBusiness.business.waitlistToken,{...proofBody,name:'Jamie'})).data.customerToken;
+  const secondCustomer=(await publicCall('waitlist',proofBusiness.business.waitlistToken,{...proofBody,name:'Maya'})).data.customerToken;
+  const proofSlot=(await api('business-cancellation',{serviceId:proofService,date,time:'18:00'},platform)).data.newSlot;
+  slot=(await api('auto-start',{slotId:proofSlot,windowSeconds:20},platform)).data.slots[0];
+  await publicCall('offer',slot.automation.offers[0].token,{action:'decline'});
+  assert.equal((await claim(slot,slot.automation.offers[1],'simulate')).status,200);
+  assert.equal((await publicCall('waitlist-status',firstCustomer)).data.offers[0].bookingStatus,undefined,'Jamie cannot see Maya payment as own');
+  assert.equal((await publicCall('waitlist-status',firstCustomer)).data.offers[0].status,'declined');
+  assert.equal((await publicCall('waitlist-status',secondCustomer)).data.offers[0].bookingStatus,'paid');
+  assert.equal((await publicCall('waitlist-status',secondCustomer)).data.request.active,false);
+  assert.equal((await publicCall('waitlist-status',secondCustomer)).data.request.fulfilled,true);
+  const secondRequest=sqlite.prepare('SELECT * FROM requests WHERE customer_token=?').get(secondCustomer);assert.ok(secondRequest.consent_at,'fulfillment retains consent history');
+  const laterSlot=(await api('business-cancellation',{serviceId:proofService,date,time:'19:00'},platform)).data.newSlot;
+  const laterCampaign=(await api('auto-start',{slotId:laterSlot,windowSeconds:20},platform)).data.slots.find(x=>x.id===laterSlot).automation;
+  assert.equal(laterCampaign.offers.some(x=>x.name==='Maya'),false,'fulfilled request receives no later cancellation offers');
+  await api('refund',{slotId:proofSlot},platform);
+  assert.equal((await publicCall('waitlist-status',secondCustomer)).data.request.active,false,'refund does not reactivate request');
+  assert.equal((await publicCall('waitlist-status',secondCustomer)).data.request.fulfilled,false);
+  // A separate completed booking remains attributed only to its customer.
+  slot=(await api('state',undefined,platform)).data.slots.find(x=>x.id===laterSlot);
+  const laterOffer=slot.automation.offers.find(x=>x.status==='offered');
+  assert.equal(laterOffer.name,'Jamie');assert.equal((await claim(slot,laterOffer,'simulate')).status,200);
+  await api('complete',{slotId:laterSlot},platform);
+  assert.equal((await publicCall('waitlist-status',firstCustomer)).data.offers.find(x=>x.token===laterOffer.token).bookingStatus,'completed');
+  assert.equal((await publicCall('waitlist-status',firstCustomer)).data.offers.find(x=>x.token!==laterOffer.token).bookingStatus,undefined);
+  console.log('PASS: empty business onboarding, hashed recovery/rotation, tenant and service isolation, real date/consent checks, private/public separation, idempotent cancellations, late waitlist joins, leave/hold safety, archival and explicit demo switching.');
+  }
   console.log('PASS: Stripe transport fixtures, atomic holds, amount verification, signed webhook replay, Connect fee/refund parameters, failure rollback, cancellation, completion accounting. Real Stripe credentials still required for an end-to-end Checkout test.');
 } finally {
   globalThis.fetch = originalFetch;

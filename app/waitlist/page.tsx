@@ -1,0 +1,80 @@
+'use client';
+
+import {useEffect,useState,type FormEvent} from 'react';
+import {CalendarDays,Clock,Ghost,MapPin,ShieldCheck} from 'lucide-react';
+import {amount} from '../../lib/model';
+import './waitlist.css';
+
+type Service={id:string;name:string;category:string;duration:number;price:number};
+type WaitlistData={business:{name:string;area:string};services:Service[]};
+
+function singaporeToday(){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Singapore',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ return ['year','month','day'].map(type=>parts.find(p=>p.type===type)?.value).join('-');
+}
+
+export default function WaitlistPage(){
+ const [token,setToken]=useState(''),[data,setData]=useState<WaitlistData|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [serviceId,setServiceId]=useState(''),[name,setName]=useState(''),[date,setDate]=useState(''),[start,setStart]=useState('09:00'),[end,setEnd]=useState('18:00'),[budget,setBudget]=useState(''),[consent,setConsent]=useState(false),[today,setToday]=useState('');
+ const service=data?.services.find(s=>s.id===serviceId);
+
+ useEffect(()=>{
+  const controller=new AbortController();let alive=true;
+  const t=new URLSearchParams(location.search).get('token')||'';setToken(t);setToday(singaporeToday());
+  if(!t){setError('This waitlist link is incomplete. Ask the business for its full sign-up link.');setLoading(false);return()=>controller.abort();}
+  (async()=>{try{
+   const response=await fetch('/api/waitlist?token='+encodeURIComponent(t),{signal:controller.signal,cache:'no-store'});
+   const result=await response.json() as WaitlistData&{error?:string};
+   if(!response.ok)throw new Error(result.error||'This waitlist is not available right now.');
+   if(!result.business||!Array.isArray(result.services))throw new Error('The waitlist could not be loaded. Please try again.');
+   if(alive)setData(result);
+  }catch(e){if(alive&&!controller.signal.aborted)setError(e instanceof Error?e.message:'Unable to load this waitlist.');}finally{if(alive)setLoading(false);}})();
+  return()=>{alive=false;controller.abort();};
+ },[]);
+
+ async function submit(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();setError('');
+  const cents=Math.round(Number(budget)*100);
+  if(!service){setError('Choose the service you want to join the waitlist for.');return;}
+  if(!name.trim()){setError('Enter a name or alias so the business can recognize your request.');return;}
+  if(!date||date<singaporeToday()){setError('Choose today or a future date.');return;}
+  if(!start||!end||start>=end){setError('Your available-until time must be later than your available-from time.');return;}
+  const minutes=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3,5));
+  if(minutes(end)-minutes(start)<service.duration){setError(`Allow at least ${service.duration} minutes for this service.`);return;}
+  if(!budget.trim()||!Number.isFinite(cents)||cents<1000||cents>50000){setError('Enter a maximum budget from S$10.00 to S$500.00.');return;}
+  if(!consent){setError('Please agree to save these preferences and show matching offers on your private page.');return;}
+  setBusy(true);
+  try{
+   const response=await fetch('/api/waitlist?token='+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({serviceId,name:name.trim(),date,start,end,budget:cents,consent:true})});
+   const result=await response.json() as {customerToken?:string;error?:string};
+   if(!response.ok)throw new Error(result.error||'Your request could not be saved. Please try again.');
+   if(typeof result.customerToken!=='string'||!result.customerToken)throw new Error('Your private page could not be opened. Please contact the business before submitting again.');
+   location.assign('/waitlist/status?token='+encodeURIComponent(result.customerToken));
+  }catch(e){setError(e instanceof Error?e.message:'Your request could not be saved. Please try again.');setBusy(false);}
+ }
+
+ return <div className="wl-shell">
+  <header className="wl-header"><a className="wl-brand" href="/demo"><Ghost size={27} aria-hidden="true"/>ghostslot.</a><span>Customer waitlist</span></header>
+  <main className="wl-main">
+   <div className="wl-test"><ShieldCheck size={19} aria-hidden="true"/><p>Test payments only. Joining is free and does not book or charge you.</p></div>
+   {loading?<section className="wl-card wl-loading" aria-live="polite"><Clock size={28} aria-hidden="true"/><h1>Finding your waitlist…</h1><p>Checking the business and its services.</p></section>:!data?<section className="wl-card wl-loading"><h1>This link cannot be opened.</h1><p role="alert">{error}</p><button className="wl-secondary" onClick={()=>location.reload()}>Try again</button></section>:<section className="wl-card">
+    <div className="wl-heading"><p className="wl-eyebrow">{data.business.name}</p><h1>Be next when<br/>a slot opens.</h1><p className="wl-lead">Choose your service and when you’re free. Matching openings will appear on your private waitlist page.</p><p className="wl-location"><MapPin size={17} aria-hidden="true"/>{data.business.area}</p></div>
+    {!data.services.length?<div className="wl-empty"><CalendarDays size={27} aria-hidden="true"/><h2>No services are open for waitlisting yet.</h2><p>Ask {data.business.name} to add an active service, then check this link again.</p><button className="wl-secondary" onClick={()=>location.reload()}>Check again</button></div>:<form className="wl-form" onSubmit={submit} aria-busy={busy}>
+     <label htmlFor="wl-service">Which service?<select aria-label="Which service?" id="wl-service" value={serviceId} required disabled={busy} onChange={e=>{const next=data.services.find(s=>s.id===e.target.value);setServiceId(e.target.value);setBudget(next?(next.price/100).toFixed(2):'');}}><option value="">Choose a service</option>{data.services.map(s=><option key={s.id} value={s.id}>{s.name} · {s.duration} min · {amount(s.price)}</option>)}</select></label>
+     {service&&<div className="wl-service-note"><Clock size={17} aria-hidden="true"/><p>{service.duration} minutes · listed price {amount(service.price)}. You’ll review the exact offer before paying.</p></div>}
+     <label htmlFor="wl-name">Your name or alias<input id="wl-name" value={name} onChange={e=>setName(e.target.value)} maxLength={40} required disabled={busy} autoComplete="off" placeholder="e.g. Jamie"/></label>
+     <label htmlFor="wl-date">Preferred date<input id="wl-date" type="date" min={today||undefined} value={date} onChange={e=>setDate(e.target.value)} required disabled={busy}/></label>
+     <div className="wl-time-grid"><label htmlFor="wl-start">Available from<input id="wl-start" type="time" value={start} onChange={e=>setStart(e.target.value)} required disabled={busy}/></label><label htmlFor="wl-end">Available until<input id="wl-end" type="time" value={end} onChange={e=>setEnd(e.target.value)} required disabled={busy}/></label></div>
+     <p className="wl-help">All times are Singapore time (SGT). The full service must fit within your window.</p>
+     <label htmlFor="wl-budget">Maximum budget (SGD)<div className="wl-money"><span aria-hidden="true">S$</span><input id="wl-budget" type="number" inputMode="decimal" min="10" step="0.01" max="500" value={budget} onChange={e=>setBudget(e.target.value)} required disabled={busy} placeholder="80.00" aria-describedby="wl-budget-help"/></div></label>
+     <p id="wl-budget-help" className="wl-help">Choose S$10–S$500. We only match offers within this amount. Joining does not guarantee an opening.</p>
+     <label className="wl-consent" htmlFor="wl-consent"><input id="wl-consent" type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required disabled={busy}/><span>I agree to save these preferences with {data.business.name} and show matching offers on my private waitlist page. I can leave the waitlist at any time.</span></label>
+     {error&&<div className="wl-error" role="alert">{error}</div>}
+     <button className="wl-primary" disabled={busy} type="submit">{busy?'Saving your request…':'Join the waitlist'}</button>
+     <p className="wl-delivery-note">No phone number or email is collected. Keep your private page open or return to check offers—GhostSlot won’t send WhatsApp messages or emails.</p>
+    </form>}
+   </section>}
+   <footer className="wl-footer">Your preferences. Your choice. Review every offer before claiming.</footer>
+  </main>
+ </div>;
+}

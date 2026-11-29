@@ -2,15 +2,18 @@ export type RescueStatus = 'setup_pending'|'setup_failed'|'held'|'refund_pending
 export type DepositRescue = {deposit:number;mode:'stripe_test'|'simulation';status:RescueStatus;customerToken:string;refundStatus:'not_requested'|'pending'|'succeeded'|'failed'};
 export type AutoOffer = {id:string;name:string;status:'queued'|'offered'|'expired'|'declined'|'claimed'|'closed';token:string;expiresAt:number|null;reason:string|null};
 export type Automation = {status:'running'|'paused'|'filled'|'exhausted'|'stopped';windowSeconds:number;offers:AutoOffer[];eligibleCount:number};
-export type Slot = {share_token?:string|null;rescue?:DepositRescue|null;automation?:Automation|null;id:string;demo:string;business:string;service:string;category:string;area:string;date:string;time:string;duration:number;price:number;original:number;status:string;customer:string|null;hold:string|null;hold_until:number|null;checkout:string|null;payment:string|null;mode:string|null;refund:string|null;connected:number;source:string;source_key:string|null;checked_at:number|null};
-export type Want = {id:string;demo:string;name:string;category:string;area:string;date:string;start:string;end:string;budget:number};
+export type BusinessService={id:string;name:string;category:string;duration:number;price:number;active:boolean};
+export type BusinessProfile={name:string;area:string;waitlistToken:string};
+export type Slot = {share_token?:string|null;rescue?:DepositRescue|null;automation?:Automation|null;service_id?:string|null;id:string;demo:string;business:string;service:string;category:string;area:string;date:string;time:string;duration:number;price:number;original:number;status:string;customer:string|null;hold:string|null;hold_until:number|null;checkout:string|null;payment:string|null;mode:string|null;refund:string|null;connected:number;source:string;source_key:string|null;checked_at:number|null};
+export type Want = {id:string;demo:string;name:string;category:string;area:string;date:string;start:string;end:string;budget:number;service_id?:string|null;consent_at?:number|null;active?:number|boolean;customer_token?:string|null};
 export const categories = ['Hair','Nails','Massage','Fitness'];
+export const serviceCategories = [...categories,'Tutoring','Photography','Other'];
 export const areas = ['Tanjong Pagar','Bugis','Orchard'];
 export const amount=(cents:number)=>'S$'+new Intl.NumberFormat('en-SG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
 // Proposed S$20/month business plan; no commission on replacement bookings.
 export const fee=(_cents:number)=>0;
 export const minutes=(t:string)=>{const [h,m]=t.split(':').map(Number);return h*60+m;};
-export function matches(slot:Slot,want:Want){return slot.category===want.category&&slot.area===want.area&&slot.date===want.date&&slot.price<=want.budget&&minutes(slot.time)>=minutes(want.start)&&minutes(slot.time)+slot.duration<=minutes(want.end);}
+export function matches(slot:Slot,want:Want){if(want.active===0||want.active===false)return false;if(slot.source==='business'&&(!slot.service_id||slot.service_id!==want.service_id||!want.consent_at||slot.demo!==want.demo))return false;return slot.category===want.category&&slot.area===want.area&&slot.date===want.date&&slot.price<=want.budget&&minutes(slot.time)>=minutes(want.start)&&minutes(slot.time)+slot.duration<=minutes(want.end);}
 export function tomorrow(){return new Date(Date.now()+32*3600000).toISOString().slice(0,10);}
 export function dateLabel(date:string){return new Intl.DateTimeFormat('en-SG',{weekday:'short',day:'numeric',month:'short',timeZone:'Asia/Singapore'}).format(new Date(date+'T12:00:00+08:00'));}
 export const sampleSlots=[
