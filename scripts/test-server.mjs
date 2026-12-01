@@ -124,6 +124,7 @@ globalThis.fetch = async (url, options) => {
   if (path === '/v1/account_links' && options.method === 'POST') { linkForms.push(form); return Response.json({ object: 'account_link', url: 'https://connect.stripe.com/setup/fixture', expires_at: 0 }); }
   if (/^\/v1\/accounts\/[^/]+\/login_links$/.test(path)) return Response.json({ object: 'login_link', url: 'https://connect.stripe.com/express/fixture' });
   if (path.startsWith('/v1/accounts/')) { const account = accounts.get(path.split('/')[3]); assert.ok(account, 'request uses known account ID'); return Response.json(account); }
+  if (path === '/v1/subscriptions') return Response.json({ object: 'list', data: [{ id: 'sub_fixture', object: 'subscription', status: 'active', livemode: false, created: 1, metadata: { ghostslot_plan: 'fixture' }, latest_invoice: { object: 'invoice', status: 'paid', amount_paid: 2000 }, items: { object: 'list', data: [{ price: { unit_amount: 2000 } }], has_more: false } }], has_more: false, url: '/v1/subscriptions' });
   throw new Error('Unexpected network request: ' + path);
 };
 async function sendEvent(event, valid = true) {
@@ -136,13 +137,15 @@ async function sendEvent(event, valid = true) {
   return { status: response.status, data: await response.json() };
 }
 try {
-  const initial = (await api('state')).data;
+  assert.equal((await api('state')).status, 401, 'signed-out visitors are not given a silent sample salon');
+  const initial = (await api('demo-start', {})).data;
   const slot = initial.slots[0], request = initial.requests[0];
   assert.equal((await api('release', { slotId: slot.id, price: 8000 })).status, 200);
   const booking = { slotId: slot.id, requestId: request.id };
   assert.equal((await api('checkout', booking, { STRIPE_SECRET_KEY: 'sk_live_rejected' })).status, 503);
   assert.equal((await api('checkout', booking)).status, 200);
   assert.equal(checkoutForm.get('allowed_payment_method_types[0]'), 'card');
+  assert.equal(checkoutForm.get('allowed_payment_method_types[1]'), 'paynow', 'Checkout offers PayNow next to cards');
   assert.equal(checkoutForm.get('payment_intent_data[application_fee_amount]'), null);
   assert.equal(checkoutForm.get('payment_intent_data[transfer_data][destination]'), 'acct_fixture');
   assert.equal((await api('checkout', booking)).status, 409);
@@ -491,6 +494,8 @@ try {
   {
   const platform={STRIPE_CONNECTED_ACCOUNT_ID:undefined};
   const publicCall=async(path,token,body,visitorCookie='')=>{
+    // Joining now requires an email; give each test customer their own unless the test sets one.
+    if(path==='waitlist'&&body&&body.email===undefined)body={...body,email:String(body.name||'guest').toLowerCase().replace(/[^a-z0-9]+/g,'.')+'@example.com'};
     const response=await handle(new Request('https://ghostslot.example/api/'+path+'?token='+token,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Origin:'https://ghostslot.example',cookie:visitorCookie},body:body?JSON.stringify(body):undefined}),{...env,...platform});
     return {status:response.status,data:await response.json(),setCookie:response.headers.get('set-cookie')};
   };
@@ -580,11 +585,49 @@ try {
    const outRange=await api('business-cancellation',{serviceId:serviceA,date:beyond,time:'18:00'},platform);const outSlot=(await api('auto-start',{slotId:outRange.data.newSlot,windowSeconds:20},platform)).data.slots.find(x=>x.id===outRange.data.newSlot);
    assert.ok(!(outSlot.automation?.offers||[]).some(x=>x.name==='Range'),'range request not offered outside its days');if(outSlot.automation)await api('auto-stop',{slotId:outSlot.id},platform);
    await publicCall('waitlist-status',ranged.data.customerToken,{action:'leave'});}
+  // VIP regulars are offered first; a last-minute price drop re-matches customers whose budget now fits.
+  {await publicCall('waitlist',tokenA,{...joinBody,name:'Early bird'});await publicCall('waitlist',tokenA,{...joinBody,name:'Regular'});
+   const reqs=(await api('state',undefined,platform)).data.requests,regular=reqs.find(x=>x.name==='Regular');
+   assert.equal((await api('business-vip',{requestId:'missing',vip:true},platform)).status,404);
+   const starred=await api('business-vip',{requestId:regular.id,vip:true},platform);assert.equal(starred.status,200);assert.equal(starred.data.requests.find(x=>x.id===regular.id).vip,1);
+   const vipSlot=await api('business-cancellation',{serviceId:serviceA,date,time:'18:30',offerNow:true,windowSeconds:600},platform);
+   let s=vipSlot.data.slots.find(x=>x.id===vipSlot.data.newSlot);assert.equal(s.automation.offers.find(x=>x.status==='offered').name,'Regular','VIP offered first');
+   assert.ok(!s.automation.offers.some(x=>x.name==='Lower budget'),'S$70 budget does not match S$80');
+   assert.equal((await api('slot-price-drop',{slotId:s.id,percent:15},platform)).status,400);
+   const dropped=await api('slot-price-drop',{slotId:s.id,percent:20},platform);assert.equal(dropped.status,200);
+   s=dropped.data.slots.find(x=>x.id===s.id);assert.equal(s.price,6400);assert.equal(s.original,8000);assert.ok(s.automation.offers.some(x=>x.name==='Lower budget'),'price drop re-matches lower budgets');
+   assert.equal((await api('slot-price-drop',{slotId:s.id,percent:10},platform)).status,409,'cannot raise the price back up');
+   await api('auto-stop',{slotId:s.id},platform);await api('business-vip',{requestId:regular.id,vip:false},platform);
+   const tracker=await api('first-100',undefined,platform);assert.equal(tracker.status,200);assert.equal(tracker.data.goal,10000);assert.equal(tracker.data.mrr,2000);assert.equal(tracker.data.paying,1);assert.equal(tracker.data.stripeOk,true);}
   // Background tick for the cron Worker: public, throttled, runs the same bounded refill.
   {sqlite.prepare("DELETE FROM worker_state WHERE key='refill_last_run'").run();const first=await api('internal/tick',{},platform);assert.equal(first.status,200);assert.equal(first.data.skipped,undefined);
    assert.equal((await api('internal/tick',{},platform)).data.skipped,true,'second tick within 45s is skipped');assert.equal((await api('internal/tick',undefined,platform)).status,405);
    assert.equal((await api('state',undefined,platform)).data.business.scheduler.enabled,true,'recent tick shows the background timer as on');}
   // Stripe Connect: the business onboards its own Express account; its customers' payments are destination charges to it.
+  {// Tier 1 hardening: contact email + dedupe, honeypot, private budgets, second staff opening, hold cap, one-tap claim, 14-day gate.
+   assert.equal((await publicCall('waitlist',tokenA,{...joinBody,name:'No email',email:'not-an-email'})).status,400,'email required');
+   assert.equal((await publicCall('waitlist',tokenA,{...joinBody,name:'Bot',website:'http://spam.example'})).status,400,'honeypot');
+   const first=await publicCall('waitlist',tokenA,{...joinBody,name:'Dup',email:'dup@example.com'});
+   const again=await publicCall('waitlist',tokenA,{...joinBody,name:'Dup again',email:'DUP@example.com',budget:9500});
+   assert.equal(again.data.customerToken,first.data.customerToken,'same person and service joins once');assert.equal(again.data.updated,true);
+   const owner=(await api('state',undefined,platform)).data,dups=owner.requests.filter(r=>r.name.startsWith('Dup'));
+   assert.equal(dups.length,1);assert.equal(dups[0].budget,null,'owner never sees budgets');assert.equal('contact_email' in dups[0],false);assert.equal(dups[0].budgetFits,true);
+   const a=await api('business-cancellation',{serviceId:serviceA,date,time:'17:15'},platform),b=await api('business-cancellation',{serviceId:serviceA,date,time:'17:15'},platform);
+   assert.equal(b.data.duplicate,true);assert.equal(b.data.newSlot,a.data.newSlot,'repeat save is idempotent and says so');
+   const c=await api('business-cancellation',{serviceId:serviceA,date,time:'17:15',another:true},platform);assert.equal(c.status,200);assert.notEqual(c.data.newSlot,a.data.newSlot,'second staff member gets its own opening');
+   let extra=(await api('auto-start',{slotId:c.data.newSlot,windowSeconds:600},platform)).data.slots.find(x=>x.id===c.data.newSlot);
+   const live=extra.automation.offers.find(x=>x.status==='offered');assert.ok(live,'an offer is live');
+   const tap=await claim(extra,live,'checkout','',{name:'',oneTap:true});assert.equal(tap.status,200,JSON.stringify(tap.data));
+   const held=sqlite.prepare('SELECT hold_until,customer FROM slots WHERE id=?').get(extra.id);
+   assert.ok(held.hold_until<=live.expiresAt+8*60000+1000,'abandoned Checkout cannot outlast the offer window by more than 8 minutes');assert.equal(held.customer,live.name,'one-tap uses the waitlist name');
+   const demoId=sqlite.prepare('SELECT demo FROM business_profiles WHERE public_token=?').get(tokenA).demo,created=sqlite.prepare('SELECT created FROM demos WHERE id=?').get(demoId).created;
+   sqlite.prepare('UPDATE demos SET created=? WHERE id=?').run(Date.now()-15*86400000,demoId);
+   const gated=await api('business-cancellation',{serviceId:serviceA,date,time:'16:45'},platform);
+   assert.equal((await api('auto-start',{slotId:gated.data.newSlot,windowSeconds:600},platform)).status,402,'offers need a plan after the free 14 days');
+   assert.equal((await api('state',undefined,platform)).data.business.access.ok,false);
+   sqlite.prepare('UPDATE demos SET created=? WHERE id=?').run(created,demoId);
+   assert.equal((await api('state')).status,200);assert.equal((await handle(new Request('https://ghostslot.example/api/state'),{...env,...platform})).status,401,'signed-out owner gets a sign-in prompt');
+  }
   assert.equal((await api('state',undefined,platform)).data.business.connect.status,'none');
   const connectStart=await api('connect-start',{},platform);assert.equal(connectStart.status,200);assert.equal(connectStart.data.url,'https://connect.stripe.com/setup/fixture');
   const accountForm=accountForms.at(-1);assert.equal(accountForm.get('controller[stripe_dashboard][type]'),'express');assert.equal(accountForm.get('controller[requirement_collection]'),'stripe');
@@ -612,7 +655,7 @@ try {
   slot=(await api('auto-start',{slotId:nextCancellation.data.newSlot,windowSeconds:20},platform)).data.slots.find(x=>x.id===nextCancellation.data.newSlot);
   let active=slot.automation.offers.find(x=>x.status==='offered');const ownRequest=sqlite.prepare('SELECT requests.customer_token FROM requests JOIN auto_offers ON auto_offers.request=requests.id WHERE auto_offers.id=?').get(active.id);
   const checkout=await claim(slot,active,'checkout');assert.equal(checkout.status,200);
-  assert.equal(checkoutForm.get('payment_intent_data[transfer_data][destination]'),businessAccount.id,'customer payment goes to the business account');assert.equal(checkoutForm.get('payment_intent_data[application_fee_amount]'),null,'no platform fee');
+  assert.equal(checkoutForm.get('payment_intent_data[transfer_data][destination]'),businessAccount.id,'customer payment goes to the business account');assert.equal(checkoutForm.get('payment_intent_data[application_fee_amount]'),'322','Stripe card fee (3.4% + S$0.50) passed through to the business; no GhostSlot commission');
   assert.equal(sqlite.prepare('SELECT connected FROM slots WHERE id=?').get(slot.id).connected,1,'refunds of this payment reverse the transfer');
   privateState=await publicCall('waitlist-status',ownRequest.customer_token,{action:'leave'});assert.equal(privateState.data.request.active,false);assert.equal(privateState.data.offers.find(x=>x.token===active.token).bookingStatus,'holding');
   assert.equal((await publicCall('offer',active.token)).data.offer.status,'offered');
@@ -654,7 +697,7 @@ try {
   await api('complete',{slotId:laterSlot},platform);
   assert.equal((await publicCall('waitlist-status',firstCustomer)).data.offers.find(x=>x.token===laterOffer.token).bookingStatus,'completed');
   assert.equal((await publicCall('waitlist-status',firstCustomer)).data.offers.find(x=>x.token!==laterOffer.token).bookingStatus,undefined);
-  console.log('PASS: empty business onboarding, hashed recovery/rotation, tenant and service isolation, real date/consent checks, private/public separation, idempotent cancellations, late waitlist joins, leave/hold safety, archival and explicit demo switching.');
+  console.log('PASS: required contact + dedupe, honeypot, private budgets, multi-staff openings, Checkout hold cap, one-tap claim, 14-day plan gate, signed-out state, VIP-first offers, last-minute price drop re-matching, first-S$100 tracker, empty business onboarding, hashed recovery/rotation, tenant and service isolation, real date/consent checks, private/public separation, idempotent cancellations, late waitlist joins, leave/hold safety, archival and explicit demo switching.');
   }
   console.log('PASS: Stripe transport fixtures, atomic holds, amount verification, signed webhook replay, Connect fee/refund parameters, failure rollback, cancellation, completion accounting. Real Stripe credentials still required for an end-to-end Checkout test.');
 } finally {

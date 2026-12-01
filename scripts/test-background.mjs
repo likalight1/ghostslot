@@ -35,7 +35,7 @@ let data=(await api('business-create',{name:'Background fixture',area:'Singapore
 const merchant=cookie,publicToken=data.business.waitlistToken;
 data=(await api('business-service',{name:'Consultation',category:'Other',duration:60,price:9000})).data;
 const service=data.services[0].id,date=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
-async function join(name,consent=true){const r=await api('waitlist?token='+publicToken,{serviceId:service,name,date,start:'16:00',end:'20:00',budget:10000,consent:true,whatsappConsent:consent},'');assert.equal(r.status,200);return r.data.customerToken;}
+async function join(name,consent=true){const r=await api('waitlist?token='+publicToken,{serviceId:service,name,date,start:'16:00',end:'20:00',budget:10000,consent:true,email:name.toLowerCase().replace(/[^a-z0-9]+/g,'.')+'@example.com',whatsappConsent:consent},'');assert.equal(r.status,200);return r.data.customerToken;}
 const first=await join('First'),second=await join('Second'),silent=await join('No WhatsApp',false);
 assert.equal((await api('waitlist-status?token='+first,undefined,'')).data.whatsapp.connected,false);
 const invalid=await handle(new Request(env.APP_URL+'/api/whatsapp/twilio',{method:'POST',headers:{'x-twilio-signature':'wrong'},body:'Body=GHOSTSLOT'}),env);assert.equal(invalid.status,403);

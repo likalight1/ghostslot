@@ -1,0 +1,1 @@
+ALTER TABLE `requests` ADD `vip` integer DEFAULT 0 NOT NULL;

@@ -5,7 +5,7 @@ import CostCalculator from '../components/cost-calculator';
 import './home.css';
 
 const status:[string,'yes'|'part'|'no',string][]=[
- ['Matching and one-at-a-time offers','yes','Exact service, area, time window and budget. Decline or timeout moves to the next customer.'],
+ ['Matching and one-at-a-time offers','yes','Exact service, date, time window and budget. Decline or timeout moves to the next customer.'],
  ['Stripe Checkout and signed webhooks','yes','Real Stripe sandbox. The slot is held during checkout, and a second payment for the same slot is refused.'],
  ['Your own business, services and waitlist link','yes','Create a workspace, add services, share the signup link, enter cancellations.'],
  ['Customer offer inbox','yes','Each customer has a private page with their offers. No phone number needed.'],
@@ -31,7 +31,7 @@ export default function Home(){
      <h1>Cancelled appointment. <span>Recovered revenue.</span></h1>
      <p className="hm-lede">When a booking cancels, GhostSlot offers the opening to your waitlist one customer at a time, takes payment through Stripe, and shows you the money that came back.</p>
      <div className="hm-cta"><StartDemoButton className="hm-btn primary">Try the demo<ArrowRight size={18}/></StartDemoButton><Link className="hm-btn secondary" href="/setup">Set up your business</Link></div>
-     <p className="hm-fact"><b>S$20 a month, no commission.</b> One refilled S$80 appointment pays for four months.</p>
+     <p className="hm-fact"><b>S$20 a month, no commission.</b> Stripe’s card fee is passed through at cost. One refilled S$80 appointment covers the plan four times over.</p>
     </div>
     <div className="hm-hero-ui" data-enter aria-label="Example of a refilled opening">
      <div className="hm-ui-bar"><span/><span/><span/><b>Sunday Studio · today</b><em>Sample</em></div>
@@ -57,7 +57,7 @@ export default function Home(){
      <p>A late cancellation leaves time the business cannot sell twice. Filling it today means messaging regulars between clients, waiting for replies, and sorting out who said yes first.</p>
      <ul className="hm-points">
       <li><Check size={18}/><span><b>No chasing.</b> Offers go out in order and move on by themselves.</span></li>
-      <li><Check size={18}/><span><b>No double booking.</b> Payment claims the slot; everyone else sees it is taken.</span></li>
+      <li><Check size={18}/><span><b>One opening, one payment.</b> The first payment claims the slot and a second one is refused. (Keep your own calendar in sync; calendar connections are next.)</span></li>
       <li><Check size={18}/><span><b>No guessing.</b> The dashboard separates paid bookings from completed revenue.</span></li>
      </ul>
     </div>
@@ -100,6 +100,6 @@ export default function Home(){
    <span className="hm-brand small"><span><Ghost size={16}/></span>ghostslot</span>
    <nav aria-label="Footer"><a href="https://github.com/likalight1/ghostslot" target="_blank" rel="noreferrer"><Code size={15}/>Source on GitHub</a><a href="/GhostSlot-demo.mp4"><PlayCircle size={15}/>Earlier recorded walkthrough</a><a href="/DepositRescue-demo.mp4">Optional: Deposit Rescue</a><Link href="/dashboard">Dashboard</Link></nav>
    <small>Hack the Halls · Your First S$100. Stripe test mode only; no real money moves.</small>
-  </div></footer>
+  </div> <a href="/privacy">Privacy</a></footer>
  </div>;
 }

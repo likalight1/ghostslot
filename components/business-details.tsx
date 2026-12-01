@@ -1,0 +1,25 @@
+'use client';
+import {useState,type FormEvent} from 'react';
+import {MapPin} from 'lucide-react';
+
+type Props={area:string;address?:string|null;phone?:string|null;ownerEmail?:string|null;emailLogin?:boolean;busy:boolean;onSave:(body:Record<string,string>)=>Promise<unknown>};
+
+// Where customers go after booking, and the owner's private login email. Address and phone are shown to a
+// customer only once they have paid; the email is never shown to customers.
+export default function BusinessDetails(p:Props){
+ const [open,setOpen]=useState(false);
+ async function save(e:FormEvent<HTMLFormElement>){e.preventDefault();const f=new FormData(e.currentTarget);await p.onSave({area:String(f.get('area')||''),address:String(f.get('address')||''),phone:String(f.get('phone')||''),ownerEmail:String(f.get('ownerEmail')||'')});setOpen(false);}
+ return <section className="plan-card details-card" aria-label="Business details">
+  <div className="plan-main"><span className="plan-kicker"><MapPin size={15}/>Business details</span>
+   <strong>{p.address||p.area}</strong>
+   <p>{p.phone?`Customers who book can call ${p.phone}.`:'Add an address and phone so booked customers know where to go and how to reach you.'} {p.ownerEmail?`Login links go to ${p.ownerEmail}.`:p.emailLogin?'Add your email to sign in with a link if you lose your access key.':''}</p>
+  </div>
+  {open?<form className="details-form" onSubmit={save}>
+   <label>Area<input name="area" defaultValue={p.area} required maxLength={80}/></label>
+   <label>Street address<input name="address" defaultValue={p.address||''} maxLength={160} placeholder="55 Tiong Bahru Rd, #01-12"/></label>
+   <label>Phone for customers<input name="phone" defaultValue={p.phone||''} maxLength={20} inputMode="tel" placeholder="+65 6123 4567"/></label>
+   <label>Your email for login links<input name="ownerEmail" type="email" defaultValue={p.ownerEmail||''} maxLength={254}/></label>
+   <button className="button primary" disabled={p.busy}>Save details</button>
+  </form>:<div className="plan-actions"><button className="button secondary" onClick={()=>setOpen(true)}>{p.address||p.phone?'Edit details':'Add address and phone'}</button></div>}
+ </section>;
+}

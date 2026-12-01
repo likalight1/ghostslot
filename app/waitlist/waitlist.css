@@ -3,3 +3,9 @@
 
 .wl-whatsapp label[for=wl-email]{display:grid;gap:6px;font-size:14px;font-weight:600;margin:4px 0 12px}.wl-whatsapp label[for=wl-email] input{font:inherit;font-weight:400;font-size:16px;padding:10px 12px;border:1px solid #c9d6bf;border-radius:9px;background:#fff;min-width:0}
 .wl-days{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;border:1px solid #bdcdb4;border-radius:10px;background:#f6f8f2;margin-bottom:14px}.wl-days button{min-height:42px;border:0;border-radius:7px;background:transparent;color:#193e30;font:inherit;font-size:15px;cursor:pointer}.wl-days button.on{background:#193e30;color:#fff;font-weight:600}.wl-days button:focus-visible{outline:2px solid #1c5a3d;outline-offset:2px}
+
+.wl-hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.wl-lost{margin-top:18px;text-align:center}
+.wl-lost form{display:grid;gap:10px;max-width:420px;margin:0 auto;text-align:left}
+.wl-link{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;opacity:.8}
+.wl-footer a{color:inherit}

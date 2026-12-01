@@ -16,6 +16,16 @@ Businesses pay a flat S$20 a month with no commission on their customers' paymen
 
 Open the demo and press **Try the demo**: a guided, resettable walkthrough runs one cancellation through the real server, from cancellation to matching, offer, decline, Stripe test payment, confirmation and revenue, and lets you switch between the business dashboard and each customer's phone.
 
+## Changes on 2 December 2026
+
+- Stripe Checkout offers **PayNow** next to cards (verified live in the sandbox Checkout page). Offers open Checkout in one tap.
+- Customer payments to a business's own Connect account carry an application fee equal to Stripe's card fee (3.4% + S$0.50), so GhostSlot does not lose money per booking. GhostSlot's commission is still S$0.
+- 14 days free from signup, then offers require the S$20/month plan.
+- An abandoned Checkout holds a waitlist slot for at most 8 minutes past the offer window.
+- `/first-100` counts only invoices Stripe marked paid; FOUNDER and free days count as S$0.
+- Waitlist sign-up requires an email (for link recovery), merges repeat sign-ups, rate-limits by IP and has a bot honeypot. Owners never see budgets or emails. `/privacy` notice; leaving or 30 days after the last date erases name and email.
+- Two staff members can list openings at the same time. Owners can add an address and phone (shown to customers after booking) and sign in with emailed links (when email is on). Signed-out visitors get a sign-in screen instead of an auto-created sample salon.
+
 ## Submission links
 
 - Demo URL: https://getghostslot.pages.dev/ (the submitted `/demo` path shows the same page)
@@ -32,9 +42,9 @@ Open the demo and press **Try the demo**: a guided, resettable walkthrough runs 
 | Double-booking protection | Working. The guided demo's "Try to book it again" gets HTTP 409 from the server. |
 | Business onboarding: `/setup` → services → waitlist link → cancellation → dashboard (`/dashboard`) | Working. Covered by offline tests. |
 | Email offer alerts (Resend) | Built and tested offline (`scripts/test-email.mjs`): opt-in, one email per offer, unsubscribe, retries, daily cap. No Resend key on the demo yet, so the option is hidden and no email has been sent. |
-| WhatsApp alerts | Built and tested offline. No sender connected; no live delivery shown. |
+| WhatsApp alerts | Built and tested offline (Twilio or Meta). Switch on with `scripts/set-whatsapp-secrets.ps1` (Twilio WhatsApp Sandbox). Live delivery not yet verified. |
 | Offers advancing with no page open | Working. A Cloudflare cron Worker (`ghostslot-cron`) runs every minute and calls the site's throttled tick; verified on 1 Dec 2026 from the live database's last-run time. Open pages also advance offers. The older GitHub Actions job is now only a backup. |
-| GhostSlot's own S$20/month plan | Working in Stripe test mode (Stripe Billing subscription via Checkout). Verified 1 Dec 2026: subscribe, confirm on return, cancel. |
+| GhostSlot's own S$20/month plan | Working in Stripe test mode (Stripe Billing subscription via Checkout). Verified 1 Dec 2026: subscribe, confirm on return, cancel. Every business gets 14 days free from signup with no card; after that, starting offers requires the plan (HTTP 402 otherwise). |
 | Stripe Connect: each business gets paid directly | Built and tested offline (`scripts/test-server.mjs`): per-business Express account, Stripe-hosted onboarding link, status check and `account.updated` webhook, destination charges with no platform fee, transfer reversal on refund. Live check on 1 Dec 2026: "Set up payouts" created a connected account in the GhostSlot sandbox and returned Stripe's onboarding link. Finishing onboarding and a payment routed to that account have not been run yet. |
 | Flexible waitlist days | Working. Customers pick one day or "any day in a range" (up to 14 days); matching and the "why not offered" list use the range. Covered by `scripts/test-server.mjs`. |
 | Monthly owner report | Working. Dashboard card for the current month: completed (recovered) revenue kept separate from paid-not-yet-done bookings and open cancellations, compared with the S$20 plan, with a "Copy report" button. |

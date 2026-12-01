@@ -32,7 +32,7 @@ export function StartDemoButton({className,children}:{className?:string;children
 }
 
 export default function GuidedDemo(){
- const [data,setData]=useState<State|null>(null),[saved,setSaved]=useState<Saved>({started:false}),[looked,setLooked]=useState(false),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[now,setNow]=useState(Date.now()),[manual,setManual]=useState<{step:number;view:View}|null>(null),[phoneFor,setPhoneFor]=useState('');
+ const [data,setData]=useState<State|null>(null),[loaded,setLoaded]=useState(false),[saved,setSaved]=useState<Saved>({started:false}),[looked,setLooked]=useState(false),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[now,setNow]=useState(Date.now()),[manual,setManual]=useState<{step:number;view:View}|null>(null),[phoneFor,setPhoneFor]=useState('');
  const savedRef=useRef(saved);savedRef.current=saved;
  const update=useCallback((patch:Partial<Saved>)=>{const next={...savedRef.current,...patch};savedRef.current=next;setSaved(next);save(next);},[]);
  const refresh=useCallback(async()=>{const r=await call('state');if(r.ok)setData(r.data);return r;},[]);
@@ -48,7 +48,7 @@ export default function GuidedDemo(){
    const next={...stored,started:true};setSaved(next);savedRef.current=next;save(next);
    setTimeout(()=>document.getElementById('try')?.scrollIntoView({block:'start'}),50);
   }
-  const r=await call('state');if(active){if(r.ok)setData(r.data);else setError(r.data.error||'The demo could not load. Please retry.');}
+  const r=await call('state');if(active){if(r.ok)setData(r.data);else if(r.status!==401)setError(r.data.error||'The demo could not load. Please retry.');setLoaded(true);}
  })();return()=>{active=false;};},[]);
 
  const slot=useMemo(()=>data?.slots.find(s=>s.category==='Nails'&&s.source!=='business'),[data]);
@@ -126,7 +126,7 @@ export default function GuidedDemo(){
     {error&&<p className="gd-error" role="alert">{error}</p>}
     {notice&&<p className="gd-notice" role="status">{notice}</p>}
     <div className="gd-actions">
-     {step===0&&<>{data?.business&&<p className="gd-small">This browser is signed in to <b>{data.business.name}</b>. The demo switches to a separate sample workspace; your owner restore link brings your business back.</p>}<button className="gd-btn primary" disabled={!!busy||!data} onClick={start}>{busy==='start'?<LoaderCircle className="gd-spin" size={18}/>:<Sparkles size={18}/>}Start the demo</button></>}
+     {step===0&&<>{data?.business&&<p className="gd-small">This browser is signed in to <b>{data.business.name}</b>. The demo switches to a separate sample workspace; your owner restore link brings your business back.</p>}<button className="gd-btn primary" disabled={!!busy||!loaded} onClick={start}>{busy==='start'?<LoaderCircle className="gd-spin" size={18}/>:<Sparkles size={18}/>}Start the demo</button></>}
      {step===1&&<button className="gd-btn primary" onClick={()=>{setLooked(true);setManual(null);}}>Find who can take it<ArrowRight size={18}/></button>}
      {step===2&&<><button className="gd-btn primary" disabled={!!busy||!eligible.length} onClick={sendOffers}>{busy==='offers'?<LoaderCircle className="gd-spin" size={18}/>:<ArrowRight size={18}/>}Send the first offer</button><p className="gd-small">Offers go out one at a time. Each customer gets 60 seconds in this demo; a real business would choose a longer window.</p></>}
      {step===3&&!exhausted&&active&&<><button className="gd-btn primary" disabled={!!busy} onClick={decline}>{busy==='decline'?<LoaderCircle className="gd-spin" size={18}/>:<X size={18}/>}{active.name} passes on it</button><p className="gd-small">Or wait {seconds}s for the offer to time out. Either way the next customer is offered the slot.</p></>}

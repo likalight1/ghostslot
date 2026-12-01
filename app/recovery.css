@@ -13,3 +13,9 @@
 @media (max-width:760px){.plan-actions{justify-content:stretch;max-width:none;width:100%}.plan-actions .button{flex:1}.plan-actions small{text-align:left}}
 
 .business-offer-now{display:grid;gap:10px;padding:12px 14px;border:1px solid #d6e3d2;border-radius:10px;background:#f4f8f1;margin:2px 0 4px}.business-offer-now .business-consent{margin:0;font-weight:600}.business-offer-now select{margin-top:6px}
+
+.details-card .details-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.details-card .details-form label{display:grid;gap:4px;font-size:13px}
+.details-card .details-form input{padding:9px 10px;border-radius:10px;border:1px solid rgba(0,0,0,.15);font:inherit}
+@media(max-width:720px){.details-card .details-form{grid-template-columns:1fr}}
+.signed-out-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:18px}

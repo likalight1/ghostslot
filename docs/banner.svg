@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="title desc">
+  <title id="title">ghostslot.</title>
+  <desc id="desc">GhostSlot banner: Cancelled appointment. Recovered revenue. Built on Stripe, Hack the Halls 2026.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0c2e22"/>
+      <stop offset="0.55" stop-color="#061710"/>
+      <stop offset="1" stop-color="#010302"/>
+    </linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7cf2b0"/>
+      <stop offset="1" stop-color="#2fb8ff"/>
+    </linearGradient>
+    <linearGradient id="ghostfill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7cf2b0"/>
+      <stop offset="1" stop-color="#2fb8ff"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7cf2b0" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#7cf2b0" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#7cf2b0" stroke-opacity="0.07" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0.55"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="400" fill="url(#bg)"/>
+  <rect width="1280" height="400" fill="url(#grid)"/>
+  <ellipse cx="640" cy="190" rx="520" ry="200" fill="url(#glow)"/>
+  <rect width="1280" height="400" fill="url(#fade)"/>
+
+  <!-- Ghost glyph -->
+  <g transform="translate(318 104)">
+    <path d="M0 64 C0 28 28 0 64 0 C100 0 128 28 128 64 L128 150 L106.7 132 L85.3 150 L64 132 L42.7 150 L21.3 132 L0 150 Z" fill="url(#ghostfill)"/>
+    <ellipse cx="44" cy="66" rx="10" ry="14" fill="#04140d"/>
+    <ellipse cx="84" cy="66" rx="10" ry="14" fill="#04140d"/>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="476" y="222" fill="url(#brand)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="112" font-weight="800" letter-spacing="-4">ghostslot.</text>
+
+  <!-- Tagline -->
+  <text x="640" y="306" text-anchor="middle" fill="#e8fff3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="600">Cancelled appointment. Recovered revenue.</text>
+
+  <!-- Footer line -->
+  <text x="640" y="356" text-anchor="middle" fill="#7cf2b0" fill-opacity="0.75" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="500" letter-spacing="2">BUILT ON STRIPE  ·  HACK THE HALLS 2026</text>
+</svg>

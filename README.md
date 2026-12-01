@@ -1,83 +1,272 @@
-# GhostSlot
+<div align="center">
 
-**Cancelled appointment. Recovered revenue.**
+<a href="https://getghostslot.pages.dev">
+  <img src="docs/banner.svg" alt="ghostslot. Cancelled appointment. Recovered revenue." width="100%" />
+</a>
 
-Open the site and press **Try the demo**: a guided, resettable walkthrough takes one cancellation from matching to a sequential offer, a decline, a Stripe test payment, a refused double booking, and recovered revenue. You can switch between the business dashboard and each customer's phone. It runs on the real API with a fictional sample salon.
+<h3>Refill last-minute cancellations, one paid offer at a time.</h3>
 
-GhostSlot lets a business create an empty workspace, add its own services, collect customer waitlist requests and enter cancelled appointments. It matches consented requests for the exact service, business/area, date, time window and budget, offers the opening to one eligible customer at a time, advances after decline or expiry, and stops when someone pays. The business marks the service complete to record recovered booking value.
+<p>GhostSlot matches a cancelled appointment to the business's own waitlist, offers it to <b>one</b> customer at a time, and lets the first one who <b>pays through Stripe Checkout</b> claim it. No broadcasts, no double bookings, no owner chasing.</p>
 
-This is a hackathon prototype with **Stripe test payments only**. Your entered business, services, cancellation records, preferences and in-app offers are persisted. Customers read their own private inbox; this is not merely a sample message preview. No phone/email input is required at signup. Optional WhatsApp uses separate consent and signed inbound pairing; numbers stay server-side and appear masked. **Meta/Twilio adapters and an authenticated background job are implemented, but no sender is configured and live delivery is not verified.** GitHub schedules checks about every five minutes, subject to delay; a hosted run has verified offer progression without browser reads. Page reads also check expiry. SMS/email, contact import and calendar synchronization are not connected. Creating a workspace does not verify a business identity or complete Stripe Connect onboarding.
+<p>
+  <a href="https://getghostslot.pages.dev"><img alt="Live demo" src="https://img.shields.io/badge/live%20demo-getghostslot.pages.dev-7cf2b0?style=for-the-badge&logo=cloudflarepages&logoColor=white&labelColor=0c2e22" /></a>
+</p>
 
-Businesses are the proposed paying customers: **S$20 per business per month, no GhostSlot booking commission**. Five subscribers would produce the first S$100 in monthly subscription revenue. Pricing, willingness to pay and retention are unvalidated; no paying customers or pilots are claimed, and subscription billing is not activated.
+<p>
+  <img alt="Stripe Checkout, Connect, Billing" src="https://img.shields.io/badge/Stripe-Checkout%20%C2%B7%20Connect%20%C2%B7%20Billing-635BFF?logo=stripe&logoColor=white" />
+  <img alt="Stripe test mode only" src="https://img.shields.io/badge/Stripe-test%20mode%20only-f5a623" />
+  <img alt="Cloudflare Workers, Pages and D1" src="https://img.shields.io/badge/Cloudflare-Workers%20%C2%B7%20Pages%20%C2%B7%20D1-F38020?logo=cloudflare&logoColor=white" />
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" />
+  <img alt="Tests passing" src="https://img.shields.io/badge/tests-passing-2ea44f" />
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-7cf2b0" /></a>
+  <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-7cf2b0" /></a>
+  <img alt="Hack the Halls 2026" src="https://img.shields.io/badge/Hack%20the%20Halls-2026-2fb8ff" />
+</p>
 
-[Guided demo](https://getghostslot.pages.dev/#try) · [Set up your business](https://getghostslot.pages.dev/setup) · [Dashboard](https://getghostslot.pages.dev/dashboard) · [Earlier recorded walkthrough](https://getghostslot.pages.dev/GhostSlot-demo.mp4) · [GitHub](https://github.com/likalight1/ghostslot)
+<p>
+  <a href="https://getghostslot.pages.dev"><b>Live demo</b></a> ·
+  <a href="https://getghostslot.pages.dev/first-100"><b>Your first S$100 tracker</b></a> ·
+  <!-- VIDEO_LINK: replace docs/ below with the final video URL -->
+  <a href="docs/"><b>Video</b></a> ·
+  <a href="docs/architecture.md"><b>Docs</b></a> ·
+  <a href="https://getghostslot.pages.dev/setup"><b>Set up a business</b></a>
+</p>
 
-## Set up your own business and waitlist
+</div>
 
-1. Open **Set up your business** at `/setup`. Enter a business name and area. The workspace starts empty, without sample services or customers.
-2. Save your **private owner restore link**, formatted `/setup#key=…`. Anyone with this bearer link can restore access to the workspace. Keep it private; it is not the customer signup link or verified business authentication.
-3. Add services with a name, category, duration and SGD price. Each service has its own identity; matching does not substitute a different service just because its category is the same.
-4. Share the business's **public waitlist link**, `/waitlist?token=…`. A customer chooses an exact service, date, available-from/until times, maximum budget and alias, and explicitly consents to storing preferences and showing offers. No email or phone number is collected.
-5. The customer saves their **private inbox link**, `/waitlist/status?token=…`. It shows persisted preferences and offers, polls while open and supports leaving the waitlist. Leaving does not cancel an existing booking. Anyone holding the private link can access the request; do not share it publicly.
-6. In the owner workspace, enter a cancelled appointment using one of your services, a date and time. This records the opening in GhostSlot; it does not cancel or synchronize an external booking.
-7. Start automatic refill. Eligible consented requests receive sequential in-app offers. Suitable customers joining later can enter matching on subsequent state checks. A decline or expired window advances to the next request; only one offer is active. WhatsApp additionally requires an available sender, separate opt-in and verified pairing; otherwise customers use their private inbox.
-8. The customer opens their offer and pays through Stripe test Checkout. Checkout protects the slot and pauses offer progression; confirmed payment stops the campaign. Mark service completion to record booking value before costs.
+> [!NOTE]
+> **Hackathon prototype.** All payments, payouts and subscriptions run in **Stripe test mode**. No real money moves and there are **no paying customers yet**. Recovered booking value belongs to the business; it is not GhostSlot revenue.
 
-The owner restore link, public signup link, private customer inbox link and individual offer link have different purposes. Only the public signup link is intended for broad sharing. Production identity verification, account recovery and merchant payout onboarding remain future work.
+<br/>
 
-## Try the separate sample recovery
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/01-landing.png" alt="GhostSlot landing page with the guided demo" /><br/><sub><b>Landing + guided demo</b></sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/26-insights-report.png" alt="Owner dashboard with recovery insights" /><br/><sub><b>Owner dashboard</b></sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/first-100.png" alt="Public Your first S$100 tracker" /><br/><sub><b>Live "Your first S$100" tracker</b></sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/poster.png" alt="Printable QR waitlist poster" /><br/><sub><b>Printable QR waitlist poster</b></sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/screenshots/13-jamie-offer-mobile.png" alt="Customer offer on a phone" width="320" /><br/><sub><b>A customer's offer, on their phone</b></sub></td>
+  </tr>
+</table>
 
-The quickest path is the guided demo on `/`. It uses the same sample workspace and APIs, with a 60-second offer window and a Stripe Checkout that returns to the demo (`returnTo: 'guided'`, sample slots only). The full dashboard is at `/dashboard`.
+## Contents
 
-1. Open the recovery dashboard and start matching for the cancelled S$80 appointment. Inspect which demo requests qualify and why.
-2. Open the first offer in the preview inbox. Decline it, or let its **20-second demo window** expire. On the next state check, the server advances to the next eligible request. This accelerated window is for demonstration, not a recommended production response time.
-3. Open the next customer's offer. Pay S$80 through Stripe sandbox Checkout, or use an explicitly labelled simulation where available. Starting Checkout pauses progression so another offer cannot take the same slot. Confirmed payment stops the campaign.
-4. Return to the merchant dashboard and mark the service complete. The ledger records **S$80 completed replacement value before processing and service costs**. Another customer cannot claim the booked opening.
+- [Why GhostSlot](#why-ghostslot)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Architecture](#architecture)
+- [Tech stack](#tech-stack)
+- [Business model: your first S$100](#business-model-your-first-s100)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Deploy](#deploy)
+- [Testing](#testing)
+- [Project structure](#project-structure)
+- [Roadmap](#roadmap)
+- [Privacy and limitations](#privacy-and-limitations)
+- [Contributing](#contributing)
+- [License and acknowledgements](#license-and-acknowledgements)
 
-The sample business and its supplied opt-in requests are fictional fixtures. They are separate from the business you create. The roughly 100-second captioned video shows **sample recovery only**, not the new setup, service creation or public waitlist signup journey.
+## Why GhostSlot
 
-## What is implemented and what is simulated?
+A client cancels their 6pm appointment an hour before. For a small salon that is S$80 of chair time gone, unless the owner stops working and messages people one by one. Most don't, so the slot stays empty.
 
-| Part | Current scope |
+Existing tools mostly **broadcast** the opening or **alert staff**, then leave the race (or the follow-up) to people. GhostSlot takes a narrower approach:
+
+- **One offer at a time.** The opening goes to the best-fitting customer first (VIPs first, then join order). If they pass or the timer runs out, it moves on automatically.
+- **Payment claims the slot.** A reply is not a commitment; a Stripe Checkout payment is. The slot is held during Checkout and a second claim gets HTTP 409.
+- **Exact fit only.** Nobody gets an offer they can't use: exact service, date or date range, time window and budget.
+- **An add-on, not a new booking system.** The business keeps its calendar and shares one waitlist link (or a QR poster) with its own customers.
+
+| | GhostSlot | [Fill The Chair][ftc] | [Booksy][booksy] | [Square Appointments][square] | [Mangomint][mangomint] |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Tells someone when a cancellation opens | ✅ | ✅ | ❔ | ✅ | ✅ |
+| Who is told | One matched customer at a time | Everyone following the salon's WhatsApp Channel | ❔ | Waitlisted clients (optional setting) | Front desk / staff |
+| Automatically moves to the next customer on pass or timeout | ✅ | — first-come, first-served | ❔ | ❔ | — staff decide next steps |
+| Customer claims the slot by paying | ✅ Stripe Checkout | ❔ | ❔ | ❔ | ❔ |
+| Built-in double-booking refusal on claim | ✅ HTTP 409 | ❔ | ❔ | ❔ | ❔ |
+
+<sub>✅ yes · — no (per the linked source) · ❔ not stated in the linked source. Based on each vendor's public page as of December 2026; features change, so check the source. Booksy's help page could not be read automatically when this table was written, so its row reflects only that it has a waitlist. Similar waitlist features also exist elsewhere, for example <a href="https://www.fresha.com/help-center/knowledge-base/calendar/169-send-waitlist-updates">Fresha's automated waitlist updates</a>. GhostSlot does not claim to have invented automatic waitlists; whether its approach wins customers is unproven.</sub>
+
+[ftc]: https://fillthechair.com/
+[booksy]: https://support.booksy.com/hc/en-gb/articles/16463469277714-How-does-the-waitlist-work
+[square]: https://squareup.com/help/us/en/article/7923
+[mangomint]: https://mangomint.com/blog/intelligent-waitlist-is-here
+
+## Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**For the business owner**
+
+- 🎯 **Exact matching**: service, date or flexible date range (up to 14 days), time window and budget
+- 👥 **Multi-staff openings**: two stylists free at the same time can each list an opening
+- 👻 **Sequential offers**: one customer at a time, auto-advance on pass or timeout
+- ⭐ **VIP customers**: star a regular and they are offered openings first
+- 📉 **Last-minute price drop**: −10%, −20% or −30% re-matches customers with lower budgets
+- 📊 **Recovery insights**: fill rate, median time to fill, passes and timeouts
+- 🧾 **Monthly report**: completed revenue vs paid-not-yet-done, with "Copy report"
+- 🖨️ **Printable QR poster** (`/poster?token=…`) for the front desk
+- 💸 **Stripe Connect Express payouts**: destination charges; Stripe's card fee (3.4% + S$0.50) is passed through at cost as the application fee, **no GhostSlot commission**
+- 🔑 **Owner sign-in**: 30-day sliding session, recovery key, and emailed login links (when email is on)
+
+</td>
+<td width="50%" valign="top">
+
+**For the customer and the platform**
+
+- 💳 **Stripe Checkout with cards and PayNow**: one tap from the offer alert straight to Checkout; signed webhooks confirm payment
+- 🔒 **Double-payment protection**: atomic hold, second claim gets **409**; an abandoned Checkout releases the slot 8 minutes after the offer window
+- 📅 **Add to calendar** with an `.ics` file (Singapore time)
+- ✉️ **Email alerts** via Resend and 💬 **WhatsApp alerts** via Twilio or Meta: built, opt-in, configuration optional
+- ⏱️ **Cloudflare cron Worker** every minute: offers advance with no page open
+- 🧪 **14 days free from signup (no card)**, then offers need the S$20/month plan; **`FOUNDER`** promo code and **Manage billing** portal
+- 📈 **Public `/first-100` tracker**: counts only invoices Stripe marked paid
+- 🛡️ **Abuse and privacy controls**: per-IP rate limits, bot honeypot, one request per email and service, owners never see budgets or emails, [privacy notice](https://getghostslot.pages.dev/privacy) with 30-day retention
+- 🕹️ **Guided demo**: resettable walkthrough on the real API with a fictional salon
+
+</td>
+</tr>
+</table>
+
+## How it works
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Owner
+    participant GS as GhostSlot
+    actor Customer
+    participant SC as Stripe Checkout
+
+    Owner->>GS: Enter a cancelled appointment
+    GS->>GS: Match consented waitlist requests (VIPs first)
+    loop One offer at a time
+        GS->>Customer: Offer (private inbox, optional email or WhatsApp)
+        Customer-->>GS: Pass, or the offer window expires
+    end
+    GS->>Customer: Offer to the next eligible customer
+    Customer->>GS: Claim
+    GS->>GS: Hold the slot atomically (any other claim gets 409)
+    GS->>SC: Create Checkout Session (destination charge if payouts are set up)
+    Customer->>SC: Pay with a test card
+    SC-->>GS: checkout.session.completed (signed webhook)
+    GS->>GS: Mark paid and stop the campaign
+    GS-->>Customer: Booking confirmed, .ics download
+    Owner->>GS: Mark the service complete
+    GS-->>Owner: Recovered booking value recorded
+```
+
+<details>
+<summary><b>Step by step for a real business</b></summary>
+
+1. **Set up** at `/setup`: business name and area. Save the private owner restore link (`/setup#key=…`); it is a bearer link, not the customer link.
+2. **Add services** with name, category, duration and SGD price.
+3. **Share** the public waitlist link (`/waitlist?token=…`) or print the QR poster. Customers pick a service, one day or a date range, a time window, a maximum budget and an alias, and explicitly consent. No email or phone is required.
+4. **Customers keep** their private inbox link (`/waitlist/status?token=…`).
+5. **Enter a cancellation** and start automatic refill. Offers go out one at a time; optionally drop the price by 10–30% if nobody bites.
+6. **The customer pays** through Stripe test Checkout. Payment stops the campaign.
+7. **Mark the service complete** to record the booking value in insights and the monthly report.
+
+Full details: [docs/operations.md](docs/operations.md#owner-and-customer-links).
+
+</details>
+
+<details>
+<summary><b>Try the guided demo</b></summary>
+
+Open [getghostslot.pages.dev](https://getghostslot.pages.dev) and press **Try the demo**. It takes one cancellation from matching to a sequential offer, a pass, a Stripe test payment (card `4242 4242 4242 4242`), a refused double booking (HTTP 409) and recovered revenue. You can switch between the business dashboard and each customer's phone. It runs on the real API with a fictional sample salon and a shortened offer window, and you can reset it at any time. A labelled "Simulate the payment" path keeps the demo working if the network is slow.
+
+</details>
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph People
+        O["Business owner<br/>/setup · /dashboard"]
+        C["Customer<br/>/waitlist · /offer · inbox"]
+        V["Anyone<br/>/first-100"]
+    end
+    subgraph CF["Cloudflare"]
+        APP["GhostSlot app<br/>Next.js via vinext on Pages"]
+        DB[("D1 · SQLite")]
+        CRON["ghostslot-cron Worker<br/>every minute"]
+    end
+    subgraph ST["Stripe · test mode"]
+        CO["Checkout"]
+        CX["Connect Express"]
+        BL["Billing + portal"]
+        WH["Signed webhooks"]
+    end
+    RS["Resend email"]
+    WA["WhatsApp<br/>Twilio or Meta"]
+
+    O --> APP
+    C --> APP
+    V --> APP
+    APP <--> DB
+    CRON -- "POST /api/internal/tick" --> APP
+    APP --> CO
+    APP --> CX
+    APP --> BL
+    CO --> WH
+    CX --> WH
+    BL --> WH
+    WH -- "POST /api/webhook" --> APP
+    APP -- "optional" --> RS
+    APP -- "optional" --> WA
+```
+
+All API calls go through one catch-all route into `lib/server.ts`, which runs each action against D1 and returns a fresh workspace snapshot. Claims are conditional `UPDATE`s, so only one can win. A booking becomes paid only after a signed webhook or server-side verification of the Checkout Session. A GitHub Actions workflow authenticated with short-lived OIDC remains as a backup timer.
+
+Route list, data model and Stripe object details: **[docs/architecture.md](docs/architecture.md)**.
+
+## Tech stack
+
+| Layer | Technology |
 |---|---|
-| Business setup | Entered name/area, private owner restore link and initially empty workspace |
-| Services and openings | Entered services and cancellation records; no external calendar import (customers can download an `.ics` file for their booking) |
-| Matching | Exact service, active consented request, business/area, date, time window and budget; late joiners can qualify |
-| Offer sequence | One active offer; decline/expiry moves to the next eligible request on server reads |
-| Scheduling | GitHub job about every five minutes using short-lived OIDC; hosted progression verified without browser reads. Runs may be delayed |
-| Customer inbox | Persisted private offers; optional verified WhatsApp pairing/receipts. Optional email alerts (Resend) with separate consent and one-click unsubscribe. Email and WhatsApp senders not configured on the demo, so no live delivery is shown; no SMS |
-| Checkout | Database-backed reservation, Stripe sandbox Checkout, verified amount/currency/metadata |
-| Payment confirmation | Signed webhooks and server-side return verification; payment stops further offers |
-| Recovery | Business completion records replacement value; refunds remain separate |
-| Merchant access | Workspace cookie plus private bearer restore link, not verified identity or Connect onboarding |
-| External systems | No calendar synchronization or external appointment reservation |
+| App | React 19, Next.js 16 APIs via [vinext](https://www.npmjs.com/package/vinext) (Vite), TypeScript 5.9, Tailwind CSS 4, shadcn/ui, lucide icons |
+| Hosting | Cloudflare Pages + Workers, `ghostslot-cron` Worker (`* * * * *`) |
+| Database | Cloudflare D1 (SQLite), Drizzle ORM and migrations |
+| Payments | Stripe Checkout, Connect Express (destination charges), Billing + customer portal, signed webhooks |
+| Messaging | Resend (email), Twilio or Meta Cloud API (WhatsApp) — optional |
+| Extras | `qrcode-generator` for the poster, `.ics` calendar export, Zod validation |
 
-## Optional: Deposit Rescue
+## Business model: your first S$100
 
-Deposit Rescue is a separate, optional customer-sharing workflow. It is not required for automatic waitlist refill.
+Businesses are the paying customers: **S$20 per business per month, no commission** on their customers' bookings.
 
-Fictional Alex has an S$20 deposit on an S$80 cancelled appointment. Alex's private portal provides a public replacement link to share with a friend. The friend pays S$80. Only after the business marks the replacement completed does GhostSlot refund Alex's original S$20 PaymentIntent—not the friend's S$80 payment.
+> **5 businesses × S$20/month = S$100 in monthly subscription revenue.**
 
-The ledger is **S$20 original deposit + S$80 replacement − S$20 original refund = S$80 retained before costs**. Relative to retaining just the original deposit, the example adds S$60 in receipts before costs. Payment alone does not refund the original deposit. A replacement refunded before completion does not trigger its conditional refund.
+- **14-day free trial**, then S$20/month through Stripe Billing.
+- **`FOUNDER`** promotion code: first month free for early salons.
+- **Manage billing** opens the Stripe customer portal (invoices, payment method, cancel at period end).
+- The public **[`/first-100`](https://getghostslot.pages.dev/first-100)** tracker reads subscriptions live from Stripe: active subscriptions count as revenue, trials count as pipeline. Booking value refilled for businesses is shown separately because it is **their** money, not ours.
 
-The original Stripe deposit is an explicit test fixture created with Stripe's official `pm_card_visa`, not a real saved card or imported booking. Stripe original-deposit mode requires a Stripe test replacement. Simulation remains labelled and creates no original Stripe payment/refund. The mode is fixed for each rescue.
+> [!IMPORTANT]
+> This is a pricing hypothesis. Everything runs in **Stripe test mode**; there are **no paying businesses or pilots**, and willingness to pay and retention are unvalidated.
 
-Private original-customer and public claim links use separate random bearer tokens. Share only the public booking link. Neither exposes merchant controls or payment identifiers. Durable setup/refund attempt keys protect retries; pending and failed refunds remain distinct. Completion replay cannot create a second original refund.
+## Quick start
 
-“Held deposit” means a captured test payment retained until refunded, not escrow or an authorization hold. Production policy requires the business's agreement and genuine original-payment linkage. Whether conditional refunds motivate sharing or goodwill is unvalidated.
-
-The main captioned video demonstrates sample recovery only. [Watch the separate optional Deposit Rescue recording](https://getghostslot.pages.dev/DepositRescue-demo.mp4).
-
-## Run locally
-
-Requires Node.js 22.13+, npm and a browser. Built with React, TypeScript, Vinext, Cloudflare Workers and D1 (SQLite).
+**Requirements:** Node.js 22.13+, npm, a browser. Optional: a Stripe test-mode account and the [Stripe CLI](https://docs.stripe.com/stripe-cli).
 
 ```sh
+git clone https://github.com/likalight1/ghostslot.git
+cd ghostslot
 npm ci
+cp .env.example .dev.vars   # then add your Stripe *test* key
 npm run build
 ```
 
-Apply **all SQL files in `drizzle/` in filename order** to a fresh local database. This PowerShell command discovers current migrations:
+Apply **all SQL files in `drizzle/` in filename order** to a fresh local D1 database, then start the dev server (PowerShell):
 
 ```powershell
 Get-ChildItem -LiteralPath drizzle -Filter *.sql | Sort-Object Name | ForEach-Object {
@@ -87,100 +276,179 @@ Get-ChildItem -LiteralPath drizzle -Filter *.sql | Sort-Object Name | ForEach-Ob
 npm run dev -- --port 5173
 ```
 
-Open http://localhost:5173/ for the guided demo or http://localhost:5173/setup for onboarding. Browse on the same host as `APP_URL` (for example `127.0.0.1` versus `localhost`), otherwise the Stripe return lands on a different cookie origin. Apply each migration once; for an existing database, apply only migrations not previously applied. Local data persists in ignored `.wrangler` state. Keep your owner restore link to return to an entered business. Sample reset is for the separate sample recovery.
+Open <http://localhost:5173/> for the guided demo or <http://localhost:5173/setup> to create a business.
+
+For local webhooks:
 
 ```sh
-node scripts/test-server.mjs
-node scripts/test-live.mjs
-node scripts/test-whatsapp.mjs
-node scripts/test-background.mjs
-npx tsc --noEmit
+stripe listen --forward-to localhost:5173/api/webhook   # put the whsec_… into STRIPE_WEBHOOK_SECRET
 ```
 
-Server tests run the handler and Stripe SDK against SQLite and a fake HTTP transport. They are regression evidence, not a substitute for genuine Stripe end-to-end tests. Verify the new setup-to-customer-to-payment journey on the published deployment before submitting.
+<details>
+<summary><b>Local development notes</b></summary>
 
-## Configure genuine Stripe test payments
+- Apply each migration once; on an existing database, apply only new ones. Local data persists in the ignored `.wrangler/` state.
+- Browse on the same host as `APP_URL` (`localhost` vs `127.0.0.1`), otherwise the Stripe return lands on a different cookie origin.
+- Use `sk_test_`, `rk_test_` or `rkcs_test_` keys with Checkout, PaymentIntent and refund permissions. Live keys and events are rejected.
+- Pay with `4242 4242 4242 4242`, any future expiry and any CVC.
+- Full Stripe setup, including webhook events: [docs/operations.md](docs/operations.md#stripe-test-payments).
 
-1. Obtain your own Stripe sandbox secret key. Never commit it or paste it into chat.
-2. Copy `.env.example` to ignored `.dev.vars`. Set `STRIPE_SECRET_KEY` to `sk_test_`, `rk_test_` or `rkcs_test_` credentials with Checkout, PaymentIntent and refund permissions.
-3. Set `APP_URL=http://localhost:5173`. Leave `STRIPE_CONNECTED_ACCOUNT_ID` unset for this demo and restart.
-4. For local webhooks, run `stripe listen --forward-to localhost:5173/api/webhook`, set its secret as `STRIPE_WEBHOOK_SECRET`, and restart. On hosting, use the public `/api/webhook` endpoint and its own signing secret.
-5. Subscribe to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `refund.created`, `refund.updated` and `refund.failed`.
-6. Open an eligible automatic offer and pay with test card `4242 4242 4242 4242`, a future expiry and any three-digit CVC. Verify campaign stop, merchant payment state and completed booking value.
-7. For optional Deposit Rescue, verify S$20 stays retained at replacement payment and is refunded only after service completion.
+</details>
 
-No real money moves. Live keys/events are rejected. Checkout expires after 30 minutes; its local hold has a one-minute reconciliation buffer. This payment hold differs from the 20-second offer window. A success URL alone does not prove payment.
+## Configuration
 
-For hosting, configure secrets and set `APP_URL` to the HTTPS origin. Stripe Deposit Rescue rejects Connect routing; its test funds/refunds belong to the platform test account. Ordinary bookings use Stripe Connect per business: the owner clicks "Set up payouts" on the dashboard, finishes Stripe-hosted onboarding (Express Dashboard account), and once Stripe enables charges, customer payments are destination charges to that account with no GhostSlot fee. Refunds reverse the transfer. Before onboarding finishes, payments stay on the platform test account. Test mode only; no live payout is switched on.
+Copy `.env.example` to `.dev.vars` (local) or set these as Cloudflare secrets (hosted). Only the Stripe values are needed for payments; everything else is optional.
 
-## Verification before submission
+| Variable | Required | Purpose |
+|---|:---:|---|
+| `STRIPE_SECRET_KEY` | ✅ for payments | Stripe **test** secret key. Never use a live key. |
+| `STRIPE_WEBHOOK_SECRET` | ✅ for payments | Signing secret for `/api/webhook` (from `stripe listen` or the dashboard endpoint) |
+| `STRIPE_CONNECT_WEBHOOK_SECRET` | | Signing secret of a second endpoint scoped to Connected accounts (`account.updated`) |
+| `STRIPE_CONNECTED_ACCOUNT_ID` | | Fallback destination for businesses without payouts set up. Leave empty normally. |
+| `APP_URL` | ✅ | Public origin for Checkout return URLs, e.g. `http://localhost:5173` |
+| `REFILL_SCHEDULER_ENABLED` | | `1` enables the backup GitHub Actions (OIDC) scheduler |
+| `RESEND_API_KEY` | | Turns on email alerts (with `EMAIL_FROM` and `APP_URL`) |
+| `EMAIL_FROM` | | Sender on a domain verified in Resend |
+| `EMAIL_MAX_DAILY_MESSAGES` | | Daily email cap (default `100`) |
+| `WHATSAPP_PROVIDER` | | `twilio` or `meta` |
+| `WHATSAPP_TWILIO_ACCOUNT_SID`, `WHATSAPP_TWILIO_AUTH_TOKEN`, `WHATSAPP_TWILIO_FROM` | | Twilio WhatsApp sender |
+| `WHATSAPP_TWILIO_CONTENT_SID`, `WHATSAPP_TEMPLATE_FIELDS` | | Approved template for messages outside the 24h window |
+| `WHATSAPP_TWILIO_SANDBOX_JOIN_CODE` | | Twilio sandbox join code shown to test customers |
+| `WHATSAPP_META_*` | | Meta Cloud API alternative (access token, phone number id, app secret, verify token, graph version, sender, template) |
+| `WHATSAPP_MAX_DAILY_MESSAGES` | | Daily WhatsApp cap (default `100`) |
 
-Earlier sample recovery and optional Deposit Rescue have payment verification history. That does not prove the newly added entered-business journey. Do not describe its end-to-end or hosted checks as passed until the corresponding test has completed.
+Email setup: [docs/operations.md](docs/operations.md#email-offer-alerts) · WhatsApp setup: [WHATSAPP-SETUP.md](WHATSAPP-SETUP.md)
 
-Run the new flow from an empty workspace: create two different services, register customers through the public link, enter a cancellation, and verify exact-service matching, explicit consent, late joins, decline/expiry advancement, checkout pause, paid-stop behavior and completed revenue. Verify an earlier declined customer is not shown the later customer's payment as their own. Check paused campaigns, leaving, duplicate claims, failed/cancelled Checkout and refund behavior. Restore the owner in another browser without exposing the private key. Confirm webhook behavior independently of browser return. Inspect mobile layouts and signed-out links. The main video remains sample recovery; it is not evidence of business onboarding.
+## Deploy
 
-## Startup hypothesis and alternatives
+GhostSlot deploys to your own Cloudflare account (free plan is fine) with one script that builds the app, applies pending D1 migrations, deploys to Pages and ships the `ghostslot-cron` Worker:
 
-We propose focused cancellation refill for businesses still chasing suitable customers manually. More completed bookings, less coordination and S$20/month willingness to pay are hypotheses. Compare with the current process; attributed booking value is not proven incremental revenue or profit.
+```powershell
+npx wrangler login
+npx wrangler d1 create ghostslot-db
+node scripts/deploy-cloudflare.mjs --database-id <your-database-id> --pages   # add --dry-run to check first
+npx wrangler pages secret put STRIPE_SECRET_KEY --project-name <your-project>
+```
 
-[Fresha already offers automated WhatsApp waitlist updates](https://www.fresha.com/help-center/knowledge-base/calendar/169-send-waitlist-updates). [Fill The Chair markets cancellation broadcasts and claims](https://fillthechair.com/). [Stripe Payment Links support payment limits](https://docs.stripe.com/payment-links/customize). GhostSlot does not invent automatic waitlists or exclusive payments. Interviews must establish a reason to adopt it.
+Then create the Stripe webhook endpoint at `https://<your-site>/api/webhook` and redeploy so secrets apply. Step-by-step guide, webhook events and Connect setup: **[DEPLOY.md](DEPLOY.md)**.
 
-Refund-if-resold policies also exist, including [Wildhive Callow Hall's policy](https://callowhallwildhive.onejourney.travel/cancellation-policy). Optional Deposit Rescue tests whether coordinating original payment, replacement and completion makes that easier; it is not a unique-policy claim.
+## Testing
 
-Before real-money pilots, add robust identity/access recovery, production sender onboarding, calendar connections, live-mode Connect review, reconciliation, support/abuse controls and agreed policies. WhatsApp has separate optional consent. One shared hackathon sender is not production multi-tenant onboarding. This prototype is not production ready.
+All suites run offline: no real Stripe charges, emails or WhatsApp messages.
 
-## Supporting discovery
+```sh
+node scripts/test-server.mjs       # main integration suite
+node scripts/test-email.mjs        # email alerts
+node scripts/test-whatsapp.mjs     # WhatsApp adapters and pairing
+node scripts/test-background.mjs   # scheduler and background progression
+node scripts/test-live.mjs         # public availability parser
+npx tsc --noEmit                   # type check
+npm run lint                       # ESLint
+```
 
-Secondary **Real availability** reads public Bookwhen schedules for [Happy Cycle](https://bookwhen.com/happycycle) and [Muckypups](https://bookwhen.com/muckypups-kids). They are not partners; openings are not verified cancellations and cannot run recovery campaigns. Booking/payment remain with providers.
+| Suite | Covers |
+|---|---|
+| `test-server.mjs` | Runs the real handler and Stripe SDK against SQLite with a fake HTTP transport: onboarding, exact matching, flexible date ranges, VIP order, price drop re-matching, sequential offers, pass/expiry, checkout holds, 409 double-booking refusal, signed webhooks, refunds, Connect onboarding and destination charges, Deposit Rescue |
+| `test-email.mjs` | Opt-in, one email per offer, idempotency, retries, unsubscribe, daily cap (real migrations, fake Resend) |
+| `test-whatsapp.mjs` | Configuration gating, signed inbound pairing and status callbacks, STOP, deduplication, uncertain sends |
+| `test-background.mjs` | Background tick progression and GitHub OIDC checks |
+| `test-live.mjs` | Bookwhen schedule parsing for the secondary discovery feature |
 
-The adapter checks up to eight event pages per source within 31 days from the first schedule page. It requires published InStock status and usable availability. Search caches last two minutes; **Check & continue** uses a maximum 15-second cache. Eligibility can affect prices; unknown values stay unknown. Providers determine final availability.
+> These are regression tests, not a substitute for Stripe end-to-end checks. Hosted verification history is in [docs/operations.md](docs/operations.md#verification-history).
 
-The secondary marketplace uses fictional inventory and a sample JSON feed. Imports deduplicate and preserve held/booked slots; imported data becomes stale after 15 minutes. Carousell is not connected. Search uses deterministic rules, not unrestricted web search.
+## Project structure
 
-## Source map
+```text
+ghostslot/
+├── app/
+│   ├── page.tsx              # landing page + guided demo (/demo renders the same page)
+│   ├── setup/                # create a workspace, owner restore link
+│   ├── dashboard/            # owner dashboard
+│   ├── waitlist/             # public signup + private customer inbox (status/)
+│   ├── offer/  claim/        # customer offer and public booking pages
+│   ├── poster/               # printable QR waitlist poster
+│   ├── first-100/            # public "Your first S$100" tracker
+│   ├── rescue/               # optional Deposit Rescue tracker
+│   └── api/[...path]/        # catch-all API route → lib/server.ts
+├── components/               # dashboard cards, guided demo, insights, plan, payouts, report
+├── lib/
+│   ├── server.ts             # API handler: matching, offers, Stripe, webhooks, tick
+│   ├── email.ts  whatsapp.ts notifications.ts scheduler-auth.ts
+│   └── model.ts  live.ts  search.ts
+├── db/schema.ts              # Drizzle schema
+├── drizzle/                  # SQL migrations 0000–0011
+├── cron-worker/              # ghostslot-cron: POSTs /api/internal/tick every minute
+├── worker/                   # Cloudflare Worker entry
+├── scripts/                  # deploy, test and setup scripts
+├── .github/workflows/        # backup OIDC refill job
+└── docs/                     # architecture, operations, banner, screenshots
+```
 
-- `app/page.tsx`, `app/home.css`, `components/guided-demo.tsx`, `components/cost-calculator.tsx` — entrance page and guided demo (`/demo` renders the same page).
-- `app/dashboard/page.tsx`, `app/recovery.css` — main merchant dashboard.
-- `app/setup/page.tsx` — empty business setup and private owner restoration.
-- `app/waitlist/page.tsx`, `app/waitlist/status/page.tsx` — public signup and private customer inbox.
-- `app/claim/page.tsx` — public booking page.
-- `lib/server.ts`, `lib/model.ts`, `db/schema.ts`, `drizzle/` — server state, payments, models and migrations.
-- `components/deposit-rescue.tsx`, `app/rescue/page.tsx` — optional deposit flow and private tracker.
-- `components/recovery-flow.tsx`, `components/slot-share.tsx` — supporting manual flow.
-- `scripts/test-server.mjs` — offline integration tests.
-- `lib/live.ts`, `components/live-search.tsx`, `app/api/live-search/route.ts` — public-source discovery.
-- `lib/search.ts`, `components/search-experience.tsx` — fictional marketplace.
-- `public/images/`, `IMAGE-PROMPTS.md` — generated business images and prompts.
+## Roadmap
 
-[Stripe Checkout](https://docs.stripe.com/checkout/quickstart) · [Fulfillment](https://docs.stripe.com/checkout/fulfillment) · [Refunds](https://docs.stripe.com/refunds) · [Testing](https://docs.stripe.com/testing)
+- [x] Business setup, services and public waitlist link
+- [x] Exact matching with flexible date ranges
+- [x] Sequential offers with automatic advance on pass or timeout
+- [x] Stripe Checkout claims, signed webhooks, 409 double-booking protection
+- [x] VIP customers, last-minute price drop, recovery insights, monthly report
+- [x] Printable QR poster and `.ics` calendar download
+- [x] Stripe Connect Express payouts (destination charges, no booking fee)
+- [x] S$20/month plan with 14-day trial, `FOUNDER` code and billing portal
+- [x] Public `/first-100` tracker from Stripe
+- [x] Cloudflare cron Worker every minute
+- [x] Email (Resend) and WhatsApp alerts, built and tested offline
+- [ ] Calendar sync with existing booking systems
+- [ ] Real owner accounts (verified identity and account recovery)
+- [ ] Stripe live mode, after Connect review and reconciliation
+- [ ] SMS alerts
+- [ ] Verified live email and WhatsApp delivery with a production sender
+- [ ] First five paying businesses
 
-Built for Hack the Halls: **Your First S$100**.
+## Privacy and limitations
 
-## Email offer alerts
+<details>
+<summary><b>What we store and who can see it</b></summary>
 
-Customers can opt in to an email when they get an offer, either on the signup form or later on their private page. The option appears only when `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL` are set (see `.env.example`); otherwise no address is collected. Only business-workspace requests with waitlist consent and separate email consent are emailed. Sample-workspace customers never are.
+- Customers join with an alias, an email (used only to resend their private link and, if they opt in, for alerts) and explicit consent. The business never sees the email or the exact budget. Leaving erases name and email; requests whose dates ended 30+ days ago are anonymised automatically. See [/privacy](https://getghostslot.pages.dev/privacy).
+- Email and WhatsApp alerts each need **separate opt-in**. WhatsApp numbers are stored server-side after signed inbound pairing and shown masked. Every email has one-click unsubscribe; WhatsApp honours STOP.
+- Owner restore links, customer inbox links and offer links are private random bearer tokens. Only the public waitlist link and its poster are meant to be shared.
+- Sample-workspace customers are fictional fixtures and are never emailed.
 
-- One email per offer, queued in `email_outbox` and sent with a Resend idempotency key, so retries cannot double-send. Rate limits and server errors retry up to three attempts; other errors fail and show on the customer's page and the owner's offer row.
-- Pending alerts are cancelled if the offer closes, the customer leaves the waitlist, or they unsubscribe. Every email has an unsubscribe link (`/api/email/unsubscribe`) and a `List-Unsubscribe` header.
-- `EMAIL_MAX_DAILY_MESSAGES` (default 100) caps sends per day.
-- `node scripts/test-email.mjs` runs the whole flow against the real migrations in in-memory SQLite with a fake Resend endpoint. No email is sent.
-- Deploying needs migration `drizzle/0009_kind_brother_voodoo.sql` applied to D1.
+</details>
 
-"Sent" means Resend accepted the email, not that it reached the inbox. Delivery has not been verified on the demo because no Resend key is configured.
+<details>
+<summary><b>Honest limitations (as of 2 December 2026)</b></summary>
 
-## WhatsApp and background status
+- **Test mode only.** No live payments, payouts or subscription billing. **No paying businesses yet.**
+- **Light accounts.** A workspace is a 30-day cookie plus a private restore key and optional emailed login links; it is not verified identity, and creating one does not verify a business.
+- **No calendar sync.** Entering a cancellation records it in GhostSlot; it does not read or change an external calendar, so the owner must also mark the refilled booking in their own system. The `.ics` file is a one-off download.
+- **Alerts need a sender.** Email (Resend) and WhatsApp (Twilio sandbox) switch on with `scripts/set-email-secrets.ps1` and `scripts/set-whatsapp-secrets.ps1`. Until then, offers show only on the customer's private page. No SMS.
+- **Connect.** Onboarding link creation is verified in the sandbox; a payment routed to a fully onboarded account has been tested offline only.
+- **Timing is best-effort.** The cron Worker runs every minute; the GitHub backup can be delayed by hours. Open pages also advance offers.
+- **Not production ready.** Real-money pilots need identity and recovery, production senders, calendar connections, live-mode Connect review, reconciliation, support and abuse controls.
 
-The offline `scripts/test-whatsapp.mjs` and `scripts/test-background.mjs` suites pass without sending external messages. They cover configuration gating, signed inbound pairing/status callbacks, STOP, deduplication, uncertain sends, background progression and GitHub OIDC checks. Hosted tick verification passed without browser reads. Live WhatsApp delivery remains pending.
+More in [docs/operations.md](docs/operations.md#known-limits-as-of-1-december-2026).
 
-The main background timer is the Cloudflare cron Worker in `cron-worker/` (deployed with the site, every minute, calls the public throttled `/api/internal/tick`). As a backup, configure `REFILL_SCHEDULER_ENABLED=1` and the trusted `.github/workflows/refill.yml` job. OIDC uses short-lived identity tokens, not a shared cron secret. Check **Delivery & background** for the last successful authenticated tick.
+</details>
 
-Follow [WHATSAPP-SETUP.md](WHATSAPP-SETUP.md). Provider acceptance or sent status is not proof of delivery; require a verified delivered/read callback. Outside the 24-hour reply window an approved template is required. Customers can disable alerts or send STOP. The current video covers sample recovery only, not WhatsApp or onboarding.
+<details>
+<summary><b>Optional: Deposit Rescue and secondary discovery</b></summary>
 
-Hosted background verification: [successful authenticated run](https://github.com/likalight1/ghostslot/actions/runs/46236610383) on 29 November 2026 expired one offer with zero processing errors and no dashboard/customer reads during the check. The workflow is active on a roughly five-minute schedule; this test used its manual dispatch trigger.
+GhostSlot also contains two optional, separate sample flows that are not needed for automatic refill: **Deposit Rescue** (a customer shares a replacement link; their original deposit is refunded only after the replacement is completed) and **Real availability** discovery from public Bookwhen schedules. Both are documented in [docs/operations.md](docs/operations.md#optional-deposit-rescue).
 
-## Known limits as of 1 December 2026
+</details>
 
-- **Scheduler timing:** the Cloudflare cron Worker runs every minute, so an expired offer moves on within about a minute. The backup GitHub workflow is set to a five-minute cron, but its observed runs arrived hours apart. Treat unattended progression as best-effort; open dashboard and customer pages also advance offers. Do not promise prompt automatic notification.
-- **Stripe sandbox:** Checkout shows "unclaimed Stripe sandbox". It was previously reported to expire on 5 December 2026. Claim it, or move to your own test account, before relying on it. A Checkout session and test payment were verified through the guided demo on 1 December 2026.
-- **GhostSlot plan:** business dashboards include a S$20/month Stripe Billing subscription in test mode (`plan-start`, `plan-check`, `plan-cancel`; state stored under `plan:<workspace>` in `worker_state`, no migration). Activation is confirmed on return from Checkout; to also sync via webhooks, subscribe the endpoint to `customer.subscription.updated` and `customer.subscription.deleted`.
-- **No live money:** no live payments, payouts or live subscription billing. No paying businesses yet.
+## Contributing
+
+Issues and pull requests are welcome. Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** first. In short: keep Stripe in test mode, never commit secrets, run the offline test suites and `npx tsc --noEmit`, and keep claims in docs honest.
+
+## License and acknowledgements
+
+GhostSlot is released under the [MIT License](LICENSE). Use it, fork it and build on it.
+
+Built with [Stripe](https://stripe.com) ([Checkout](https://docs.stripe.com/checkout/quickstart) · [Fulfillment](https://docs.stripe.com/checkout/fulfillment) · [Connect](https://docs.stripe.com/connect) · [Billing](https://docs.stripe.com/billing) · [Testing](https://docs.stripe.com/testing)), [Cloudflare Workers, Pages and D1](https://developers.cloudflare.com/), [vinext](https://www.npmjs.com/package/vinext), [Drizzle](https://orm.drizzle.team/), [shadcn/ui](https://ui.shadcn.com/), [lucide](https://lucide.dev/), [Resend](https://resend.com) and [Twilio](https://www.twilio.com/). Sample business images were generated; prompts are in [`IMAGE-PROMPTS.md`](IMAGE-PROMPTS.md).
+
+<div align="center">
+<br/>
+<sub>👻 Built for <b>Hack the Halls: Your First S$100</b> · <a href="https://getghostslot.pages.dev">getghostslot.pages.dev</a></sub>
+</div>

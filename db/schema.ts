@@ -3,6 +3,7 @@ export const demos = sqliteTable('demos', { id: text('id').primaryKey(), created
 export const businessProfiles=sqliteTable('business_profiles',{
  demo:text('demo').primaryKey(),name:text('name').notNull(),area:text('area').notNull(),
  publicToken:text('public_token').notNull().unique(),recoveryHash:text('recovery_hash').notNull().unique(),
+ address:text('address'),phone:text('phone'),ownerEmail:text('owner_email'),
 });
 export const services=sqliteTable('services',{
  id:text('id').primaryKey(),demo:text('demo').notNull(),name:text('name').notNull(),category:text('category').notNull(),
@@ -38,7 +39,7 @@ export const slots = sqliteTable('slots', {
 export const requests = sqliteTable('requests', {
  id: text('id').primaryKey(), demo: text('demo').notNull(), name: text('name').notNull(), category: text('category').notNull(),
  area: text('area').notNull(), date: text('date').notNull(), start: text('start').notNull(), end: text('end').notNull(), budget: integer('budget').notNull(),
- serviceId:text('service_id'),consentAt:integer('consent_at'),active:integer('active').notNull().default(1),customerToken:text('customer_token').unique(),dateTo:text('date_to'),
+ serviceId:text('service_id'),consentAt:integer('consent_at'),active:integer('active').notNull().default(1),customerToken:text('customer_token').unique(),dateTo:text('date_to'),vip:integer('vip').notNull().default(0),contactEmail:text('contact_email'),
 });
 export const events = sqliteTable('events', {
  id: text('id').primaryKey(), demo: text('demo').notNull(), slot: text('slot'), label: text('label').notNull(), at: integer('at').notNull(),
