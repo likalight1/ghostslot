@@ -116,6 +116,9 @@ Existing tools mostly **broadcast** the opening or **alert staff**, then leave t
 - 🖨️ **Printable QR poster** (`/poster?token=…`) for the front desk
 - 💸 **Stripe Connect Express payouts**: destination charges; Stripe's card fee (3.4% + S$0.50) is passed through at cost as the application fee, **no GhostSlot commission**
 - 🔑 **Owner sign-in**: 30-day sliding session, recovery key, and emailed login links (when email is on)
+- ⚡ **Instant Payouts** button: send the available balance to an eligible debit card (Stripe decides eligibility)
+- 📆 **Private calendar feed**: subscribe to paid GhostSlot bookings in Google, Apple or Outlook Calendar; rotating the address turns the old one off
+- 🔁 **Re-offer a refunded time** in one click; customers can ask to cancel from their private page
 
 </td>
 <td width="50%" valign="top">
@@ -123,7 +126,8 @@ Existing tools mostly **broadcast** the opening or **alert staff**, then leave t
 **For the customer and the platform**
 
 - 💳 **Stripe Checkout with cards and PayNow**: one tap from the offer alert straight to Checkout; signed webhooks confirm payment
-- 🔒 **Double-payment protection**: atomic hold, second claim gets **409**; an abandoned Checkout releases the slot 8 minutes after the offer window
+- 🔒 **Double-payment protection**: atomic hold, second claim gets **409**; an abandoned Checkout releases the slot 8 minutes after the offer window; a payment that arrives after the hold was lost is refunded automatically
+- ⏳ **Real-world timing**: openings need 30 minutes' notice; offer windows are 5–15 minutes and shrink to 3 minutes when the appointment is under 45 minutes away
 - 📅 **Add to calendar** with an `.ics` file (Singapore time)
 - ✉️ **Email alerts** via Resend and 💬 **WhatsApp alerts** via Twilio or Meta: built, opt-in, configuration optional
 - ⏱️ **Cloudflare cron Worker** every minute: offers advance with no page open
@@ -343,6 +347,7 @@ node scripts/test-whatsapp.mjs     # WhatsApp adapters and pairing
 node scripts/test-background.mjs   # scheduler and background progression
 node scripts/test-live.mjs         # public availability parser
 npx tsc --noEmit                   # type check
+npm test                           # the four main suites (also run by GitHub Actions on every push)
 npm run lint                       # ESLint
 ```
 
@@ -397,7 +402,9 @@ ghostslot/
 - [x] Public `/first-100` tracker from Stripe
 - [x] Cloudflare cron Worker every minute
 - [x] Email (Resend) and WhatsApp alerts, built and tested offline
-- [ ] Calendar sync with existing booking systems
+- [x] Private calendar feed (iCal subscription) of refilled bookings
+- [x] Instant Payouts, customer cancel requests, one-click re-offer
+- [ ] Two-way calendar sync with existing booking systems
 - [ ] Real owner accounts (verified identity and account recovery)
 - [ ] Stripe live mode, after Connect review and reconciliation
 - [ ] SMS alerts
@@ -421,9 +428,9 @@ ghostslot/
 
 - **Test mode only.** No live payments, payouts or subscription billing. **No paying businesses yet.**
 - **Light accounts.** A workspace is a 30-day cookie plus a private restore key and optional emailed login links; it is not verified identity, and creating one does not verify a business.
-- **No calendar sync.** Entering a cancellation records it in GhostSlot; it does not read or change an external calendar, so the owner must also mark the refilled booking in their own system. The `.ics` file is a one-off download.
+- **No two-way calendar sync.** Entering a cancellation records it in GhostSlot; it does not read or change an external calendar. Paid bookings can be followed in any calendar app through the private iCal feed, which is read-only.
 - **Alerts need a sender.** Email (Resend) and WhatsApp (Twilio sandbox) switch on with `scripts/set-email-secrets.ps1` and `scripts/set-whatsapp-secrets.ps1`. Until then, offers show only on the customer's private page. No SMS.
-- **Connect.** Onboarding link creation is verified in the sandbox; a payment routed to a fully onboarded account has been tested offline only.
+- **Connect.** Onboarding link creation is verified in the sandbox; a payment routed to a fully onboarded account, and Instant Payouts, have been tested offline only. Until a business finishes onboarding, its customers' payments stay on the platform account.
 - **Timing is best-effort.** The cron Worker runs every minute; the GitHub backup can be delayed by hours. Open pages also advance offers.
 - **Not production ready.** Real-money pilots need identity and recovery, production senders, calendar connections, live-mode Connect review, reconciliation, support and abuse controls.
 

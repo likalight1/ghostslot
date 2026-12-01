@@ -26,6 +26,18 @@ Open the demo and press **Try the demo**: a guided, resettable walkthrough runs 
 - Waitlist sign-up requires an email (for link recovery), merges repeat sign-ups, rate-limits by IP and has a bot honeypot. Owners never see budgets or emails. `/privacy` notice; leaving or 30 days after the last date erases name and email.
 - Two staff members can list openings at the same time. Owners can add an address and phone (shown to customers after booking) and sign in with emailed links (when email is on). Signed-out visitors get a sign-in screen instead of an auto-created sample salon.
 
+### Later on 2 December 2026
+
+- A payment that lands after its hold was lost (slow PayNow scan, two tabs) is refunded automatically, once, with the transfer reversed.
+- Openings need 30 minutes' notice. Real businesses use 5, 10 or 15-minute offer windows, cut to 5 minutes inside two hours and 3 minutes inside 45 minutes. 20/60-second windows stay demo-only.
+- A business's customer payments never fall back to the shared sample Connect account; they stay on the platform until the business finishes onboarding.
+- Customers can ask to cancel a paid booking from their private page; the owner sees the flag, refunds, and re-offers the time in one click.
+- Owners get an Instant Payouts button and a private, rotatable iCal feed of paid bookings.
+- The cron tick endpoint now needs a shared secret. Security headers on every page; private pages are `noindex`. Countdown timers are announced to screen readers once a minute.
+- Fixed a live bug: D1 caps `LIKE` patterns at 50 bytes, which had broken saving cancellations since the earlier release. A test now forbids bound `LIKE` patterns.
+- GitHub Actions runs the type check and all four test suites on every push (`npm test`).
+- The demo video's payment scene now shows the one-tap Checkout with PayNow.
+
 ## Submission links
 
 - Demo URL: https://getghostslot.pages.dev/ (the submitted `/demo` path shows the same page)

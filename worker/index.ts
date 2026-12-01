@@ -23,8 +23,25 @@ const worker = {
         },
       };
     }
-    return runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
+    return Promise.resolve(runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx))).then((response: Response) => secure(request, response));
   },
 };
+
+// Private links (offers, claims, waitlist status, dashboards, the API) are never indexed. Every page refuses framing,
+// sniffing and unneeded device APIs. Stripe Checkout is a full-page redirect, so none of this affects payments.
+const PRIVATE = /^\/(api|dashboard|offer|claim|waitlist\/status|setup|first-100)(\/|$)/;
+function secure(request: Request, response: Response) {
+  if (response.status === 101 || response.webSocket) return response;
+  const secured = new Response(response.body, response);
+  const h = secured.headers;
+  h.set("X-Content-Type-Options", "nosniff");
+  h.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  h.set("X-Frame-Options", "DENY");
+  h.set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com");
+  h.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(self \"https://checkout.stripe.com\")");
+  h.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  if (PRIVATE.test(new URL(request.url).pathname)) h.set("X-Robots-Tag", "noindex, nofollow");
+  return secured;
+}
 
 export default worker;

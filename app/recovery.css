@@ -19,3 +19,8 @@
 .details-card .details-form input{padding:9px 10px;border-radius:10px;border:1px solid rgba(0,0,0,.15);font:inherit}
 @media(max-width:720px){.details-card .details-form{grid-template-columns:1fr}}
 .signed-out-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:18px}
+
+.cancel-flag{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;background:#fff1e6;color:#8a3b00;font-size:12.5px;font-weight:600}
+.details-card .calendar-link{grid-column:1/-1;display:grid;gap:6px;font-size:13px}
+.details-card .calendar-link input{width:100%;padding:9px 10px;border-radius:10px;border:1px solid rgba(0,0,0,.15);font:inherit;font-size:12.5px}
+.details-card .calendar-link p{margin:0;opacity:.75}

@@ -43,7 +43,7 @@ const pair=await incoming('+6590000001','GHOSTSLOT '+first);await incoming('+659
 let status=(await api('waitlist-status?token='+first,undefined,'')).data;assert.equal(status.whatsapp.connected,true);assert.equal(status.whatsapp.phoneMasked,'•••• 0001');assert.ok(!JSON.stringify(status).includes('+6590000001'));
 assert.equal((await api('waitlist-status?token='+silent,undefined,'')).data.whatsapp.connected,false);
 data=(await api('business-cancellation',{serviceId:service,date,time:'18:00'},merchant)).data;const slot=data.newSlot;
-data=(await api('auto-start',{slotId:slot,windowSeconds:20},merchant)).data;assert.equal(sends.length,1);assert.equal(sends[0].get('To'),'whatsapp:+6590000001');assert.ok(sends[0].get('Body').includes('/offer?token='));
+data=(await api('auto-start',{slotId:slot,windowSeconds:300},merchant)).data;assert.equal(sends.length,1);assert.equal(sends[0].get('To'),'whatsapp:+6590000001');assert.ok(sends[0].get('Body').includes('/offer?token='));
 await Promise.all([dispatchNotifications(env),dispatchNotifications(env)]);assert.equal(sends.length,1,'repeat reads must not resend');
 const firstOffer=sqlite.prepare('SELECT * FROM auto_offers WHERE slot=? ORDER BY position').all(slot)[0];
 await incoming('+14155550101','',{From:env.WHATSAPP_TWILIO_FROM,To:'whatsapp:+6590000001',MessageSid:'SM'+'1'.padStart(32,'0'),MessageStatus:'delivered'});

@@ -13,6 +13,6 @@ export default {
 
 async function tick(env) {
   const target = (env.GHOSTSLOT_URL || 'https://getghostslot.pages.dev').replace(/\/$/, '') + '/api/internal/tick';
-  const response = await fetch(target, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const response = await fetch(target, { method: 'POST', headers: { 'content-type': 'application/json', ...(env.TICK_SECRET ? { 'x-ghostslot-tick': env.TICK_SECRET } : {}) }, body: '{}' });
   if (!response.ok) throw new Error('GhostSlot tick failed: ' + response.status);
 }

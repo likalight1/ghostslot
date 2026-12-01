@@ -1,13 +1,14 @@
 'use client';
 import {useState,type FormEvent} from 'react';
-import {MapPin} from 'lucide-react';
+import {MapPin,CalendarPlus} from 'lucide-react';
 
-type Props={area:string;address?:string|null;phone?:string|null;ownerEmail?:string|null;emailLogin?:boolean;busy:boolean;onSave:(body:Record<string,string>)=>Promise<unknown>};
+type Props={area:string;address?:string|null;phone?:string|null;ownerEmail?:string|null;emailLogin?:boolean;busy:boolean;onSave:(body:Record<string,string>)=>Promise<unknown>;onCalendar?:()=>Promise<unknown>};
 
 // Where customers go after booking, and the owner's private login email. Address and phone are shown to a
 // customer only once they have paid; the email is never shown to customers.
 export default function BusinessDetails(p:Props){
- const [open,setOpen]=useState(false);
+ const [open,setOpen]=useState(false),[calendar,setCalendar]=useState('');
+ async function calendarLink(){const r=await p.onCalendar?.() as {calendarUrl?:string}|undefined|false;if(r&&r.calendarUrl)setCalendar(r.calendarUrl);}
  async function save(e:FormEvent<HTMLFormElement>){e.preventDefault();const f=new FormData(e.currentTarget);await p.onSave({area:String(f.get('area')||''),address:String(f.get('address')||''),phone:String(f.get('phone')||''),ownerEmail:String(f.get('ownerEmail')||'')});setOpen(false);}
  return <section className="plan-card details-card" aria-label="Business details">
   <div className="plan-main"><span className="plan-kicker"><MapPin size={15}/>Business details</span>
@@ -20,6 +21,7 @@ export default function BusinessDetails(p:Props){
    <label>Phone for customers<input name="phone" defaultValue={p.phone||''} maxLength={20} inputMode="tel" placeholder="+65 6123 4567"/></label>
    <label>Your email for login links<input name="ownerEmail" type="email" defaultValue={p.ownerEmail||''} maxLength={254}/></label>
    <button className="button primary" disabled={p.busy}>Save details</button>
-  </form>:<div className="plan-actions"><button className="button secondary" onClick={()=>setOpen(true)}>{p.address||p.phone?'Edit details':'Add address and phone'}</button></div>}
+  </form>:<div className="plan-actions"><button className="button secondary" onClick={()=>setOpen(true)}>{p.address||p.phone?'Edit details':'Add address and phone'}</button>{p.onCalendar&&<button className="button text-button" disabled={p.busy} onClick={calendarLink}><CalendarPlus size={15}/>{calendar?'New calendar address':'Add bookings to my calendar'}</button>}</div>}
+  {calendar&&<div className="calendar-link"><label>Private calendar address (subscribe in Google, Apple or Outlook Calendar)<input readOnly value={calendar} onFocus={e=>e.currentTarget.select()}/></label><p>Paid and completed GhostSlot bookings appear there. Anyone with this address can see them; make a new one to turn it off.</p></div>}
  </section>;
 }

@@ -1,0 +1,8 @@
+User-agent: *
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /offer
+Disallow: /claim
+Disallow: /waitlist/status
+Disallow: /setup
+Disallow: /first-100
