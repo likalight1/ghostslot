@@ -19,7 +19,7 @@ WHATSAPP_TWILIO_AUTH_TOKEN=
 WHATSAPP_TWILIO_FROM=
 WHATSAPP_TWILIO_SANDBOX_JOIN_CODE=
 WHATSAPP_MAX_DAILY_MESSAGES=100
-APP_URL=https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site
+APP_URL=https://getghostslot.pages.dev
 ```
 
 Use `whatsapp:+<country code and number>` for `WHATSAPP_TWILIO_FROM`. Use the account SID starting `AC`, not an API key SID. Set `WHATSAPP_TWILIO_SANDBOX_JOIN_CODE` to the code after “join” shown in Twilio; this adds the sandbox join link to the customer flow. Leave `WHATSAPP_TWILIO_CONTENT_SID` unset for this free-form sandbox demonstration.
@@ -31,7 +31,7 @@ This file is a private handoff, not automatically loaded by the deployed app. Th
 In Twilio's testing/Sandbox settings, set **When a message comes in** to this exact URL with **POST**:
 
 ```text
-https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/api/whatsapp/twilio
+https://getghostslot.pages.dev/api/whatsapp/twilio
 ```
 
 Set **Status callback URL** to the same endpoint with POST where that option appears. GhostSlot also attaches that URL when sending. The app verifies Twilio's signature using the configured auth token and public URL; a mismatch prevents pairing or status updates.

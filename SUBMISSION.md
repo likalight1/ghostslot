@@ -18,7 +18,7 @@ Open the demo and press **Try the demo**: a guided, resettable walkthrough runs 
 
 ## Submission links
 
-- Demo URL: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/ (the submitted `/demo` path shows the same page)
+- Demo URL: https://getghostslot.pages.dev/ (the submitted `/demo` path shows the same page)
 - Video URL: **to record** (see "Video" below). Upload unlisted to YouTube and paste the link here.
 - GitHub repository URL: https://github.com/likalight1/ghostslot
 
@@ -35,6 +35,7 @@ Open the demo and press **Try the demo**: a guided, resettable walkthrough runs 
 | WhatsApp alerts | Built and tested offline. No sender connected; no live delivery shown. |
 | Offers advancing with no page open | A GitHub Actions job runs on a five-minute cron, but observed runs arrived hours apart. Do not promise prompt background notification. Open pages also advance offers. |
 | GhostSlot's own S$20/month plan | Working in Stripe test mode (Stripe Billing subscription via Checkout). Verified 1 Dec 2026: subscribe, confirm on return, cancel. |
+| Stripe Connect: each business gets paid directly | Built and tested offline (`scripts/test-server.mjs`): per-business Express account, Stripe-hosted onboarding link, status check and `account.updated` webhook, destination charges with no platform fee, transfer reversal on refund. Not yet run end-to-end against a real Stripe sandbox. |
 | Live payments, payouts, live subscription billing | Not switched on. |
 | Paying businesses | None yet. |
 

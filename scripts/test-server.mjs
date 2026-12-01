@@ -66,6 +66,8 @@ const intentForms = [], intentKeys = [];
 let failIntentResponse = false, failRefundResponse = false;
 let checkoutForm, refundForm, failCreate = false, refundStatus = 'succeeded', refundLatestStatus, beforeRefundReturn;
 const refundKeys = [];
+const accounts = new Map(), accountForms = [], accountKeys = [], linkForms = [];
+const accountObject = (id, extra = {}) => ({ id, object: 'account', livemode: false, details_submitted: false, charges_enabled: false, payouts_enabled: false, requirements: { currently_due: ['external_account'] }, metadata: {}, ...extra });
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
   const path = new URL(String(url)).pathname;
@@ -114,6 +116,14 @@ globalThis.fetch = async (url, options) => {
     return Response.json(refund);
   }
   if (path.startsWith('/v1/refunds/')) return Response.json(refunds.get(path.split('/')[3]));
+  if (path === '/v1/accounts' && options.method === 'POST') {
+    accountForms.push(form); accountKeys.push(idempotencyKey);
+    const account = accountObject('acct_business_' + (accounts.size + 1), { metadata: { ghostslot_demo: form.get('metadata[ghostslot_demo]') } });
+    accounts.set(account.id, account); return Response.json(account);
+  }
+  if (path === '/v1/account_links' && options.method === 'POST') { linkForms.push(form); return Response.json({ object: 'account_link', url: 'https://connect.stripe.com/setup/fixture', expires_at: 0 }); }
+  if (/^\/v1\/accounts\/[^/]+\/login_links$/.test(path)) return Response.json({ object: 'login_link', url: 'https://connect.stripe.com/express/fixture' });
+  if (path.startsWith('/v1/accounts/')) { const account = accounts.get(path.split('/')[3]); assert.ok(account, 'request uses known account ID'); return Response.json(account); }
   throw new Error('Unexpected network request: ' + path);
 };
 async function sendEvent(event, valid = true) {
@@ -559,11 +569,36 @@ try {
   await api('auto-stop',{slotId:oneSlot.id},platform);
 
 
+  // Stripe Connect: the business onboards its own Express account; its customers' payments are destination charges to it.
+  assert.equal((await api('state',undefined,platform)).data.business.connect.status,'none');
+  const connectStart=await api('connect-start',{},platform);assert.equal(connectStart.status,200);assert.equal(connectStart.data.url,'https://connect.stripe.com/setup/fixture');
+  const accountForm=accountForms.at(-1);assert.equal(accountForm.get('controller[stripe_dashboard][type]'),'express');assert.equal(accountForm.get('controller[requirement_collection]'),'stripe');
+  assert.equal(accountForm.get('capabilities[card_payments][requested]'),'true');assert.equal(accountForm.get('capabilities[transfers][requested]'),'true');assert.equal(accountForm.get('type'),null,'deprecated type parameter not sent');
+  assert.equal(linkForms.at(-1).get('type'),'account_onboarding');assert.equal(linkForms.at(-1).get('return_url'),'https://ghostslot.example/dashboard?connect=return');assert.equal(linkForms.at(-1).get('refresh_url'),'https://ghostslot.example/dashboard?connect=refresh');
+  const businessAccount=[...accounts.values()].at(-1);
+  await api('connect-start',{},platform);assert.equal(accountForms.length,1,'resuming onboarding reuses the same account');
+  let connectState=await api('connect-check',{},platform);assert.equal(connectState.data.business.connect.status,'incomplete');assert.match(connectState.data.notice,/still needs/);
+  // Before charges are enabled, payments are not routed to the unfinished account.
+  {const pending=await api('business-cancellation',{serviceId:serviceA,date,time:'20:00'},platform);const s=(await api('auto-start',{slotId:pending.data.newSlot,windowSeconds:20},platform)).data.slots.find(x=>x.id===pending.data.newSlot);
+   const offer=s.automation.offers.find(x=>x.status==='offered');assert.equal((await claim(s,offer,'checkout')).status,200);assert.equal(checkoutForm.get('payment_intent_data[transfer_data][destination]'),null);
+   assert.equal(sqlite.prepare('SELECT connected FROM slots WHERE id=?').get(s.id).connected,0);}
+  // account.updated from the Connect webhook endpoint marks it ready; an unknown account is ignored.
+  Object.assign(businessAccount,{details_submitted:true,charges_enabled:true,payouts_enabled:true,requirements:{currently_due:[]}});
+  assert.equal((await sendEvent({id:'evt_acct_other',object:'event',type:'account.updated',livemode:false,account:'acct_other',data:{object:accountObject('acct_other',{charges_enabled:true,metadata:{ghostslot_demo:'someone-else'}})}})).status,200);
+  {const body=JSON.stringify({id:'evt_acct_connect',object:'event',type:'account.updated',livemode:false,account:'acct_other',data:{object:accountObject('acct_other')}});const t=Math.floor(Date.now()/1000);const sig=createHmac('sha256','whsec_connect_fixture').update(`${t}.${body}`).digest('hex');
+   const signed=s=>handle(new Request('https://ghostslot.example/api/webhook',{method:'POST',body,headers:{'stripe-signature':`t=${t},v1=${sig}`}}),{...env,...platform,...s});
+   assert.equal((await signed({})).status,400,'Connect endpoint secret not configured');assert.equal((await signed({STRIPE_CONNECT_WEBHOOK_SECRET:'whsec_connect_fixture'})).status,200,'Connect endpoint secret accepted');}
+  assert.equal((await sendEvent({id:'evt_acct_ready',object:'event',type:'account.updated',livemode:false,account:businessAccount.id,data:{object:businessAccount}})).status,200);
+  connectState=(await api('state',undefined,platform)).data;assert.equal(connectState.business.connect.status,'ready');assert.equal(connectState.connectReady,true);assert.equal(connectState.business.connect.account,'…'+businessAccount.id.slice(-4));
+  assert.equal((await api('connect-dashboard',{},platform)).data.url,'https://connect.stripe.com/express/fixture');
+
   // Leaving the waitlist preserves a payment already in progress and its receipt.
   const nextCancellation=await api('business-cancellation',{serviceId:serviceA,date,time:'19:00'},platform);
   slot=(await api('auto-start',{slotId:nextCancellation.data.newSlot,windowSeconds:20},platform)).data.slots.find(x=>x.id===nextCancellation.data.newSlot);
   let active=slot.automation.offers.find(x=>x.status==='offered');const ownRequest=sqlite.prepare('SELECT requests.customer_token FROM requests JOIN auto_offers ON auto_offers.request=requests.id WHERE auto_offers.id=?').get(active.id);
   const checkout=await claim(slot,active,'checkout');assert.equal(checkout.status,200);
+  assert.equal(checkoutForm.get('payment_intent_data[transfer_data][destination]'),businessAccount.id,'customer payment goes to the business account');assert.equal(checkoutForm.get('payment_intent_data[application_fee_amount]'),null,'no platform fee');
+  assert.equal(sqlite.prepare('SELECT connected FROM slots WHERE id=?').get(slot.id).connected,1,'refunds of this payment reverse the transfer');
   privateState=await publicCall('waitlist-status',ownRequest.customer_token,{action:'leave'});assert.equal(privateState.data.request.active,false);assert.equal(privateState.data.offers.find(x=>x.token===active.token).bookingStatus,'holding');
   assert.equal((await publicCall('offer',active.token)).data.offer.status,'offered');
   const paid=[...sessions.values()].at(-1);paid.status='complete';paid.payment_status='paid';

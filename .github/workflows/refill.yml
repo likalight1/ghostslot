@@ -16,9 +16,12 @@ jobs:
     steps:
       - name: Advance due offers and dispatch consented WhatsApp notifications
         shell: bash
+        env:
+          # Set the repository variable GHOSTSLOT_URL to your deployed origin (e.g. your workers.dev URL).
+          GHOSTSLOT_URL: ${{ vars.GHOSTSLOT_URL }}
         run: |
           node --input-type=module <<'JS'
-          const endpoint='https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/api/internal/refill';
+          const endpoint=(process.env.GHOSTSLOT_URL||'https://getghostslot.pages.dev').replace(/\/$/,'')+'/api/internal/refill';
           const tokenUrl=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
           tokenUrl.searchParams.set('audience',endpoint);
           const auth=await fetch(tokenUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},signal:AbortSignal.timeout(15000)});

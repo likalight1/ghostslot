@@ -10,7 +10,7 @@ This is a hackathon prototype with **Stripe test payments only**. Your entered b
 
 Businesses are the proposed paying customers: **S$20 per business per month, no GhostSlot booking commission**. Five subscribers would produce the first S$100 in monthly subscription revenue. Pricing, willingness to pay and retention are unvalidated; no paying customers or pilots are claimed, and subscription billing is not activated.
 
-[Guided demo](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/#try) · [Set up your business](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/setup) · [Dashboard](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/dashboard) · [Earlier recorded walkthrough](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/GhostSlot-demo.mp4) · [GitHub](https://github.com/likalight1/ghostslot)
+[Guided demo](https://getghostslot.pages.dev/#try) · [Set up your business](https://getghostslot.pages.dev/setup) · [Dashboard](https://getghostslot.pages.dev/dashboard) · [Earlier recorded walkthrough](https://getghostslot.pages.dev/GhostSlot-demo.mp4) · [GitHub](https://github.com/likalight1/ghostslot)
 
 ## Set up your own business and waitlist
 
@@ -66,7 +66,7 @@ Private original-customer and public claim links use separate random bearer toke
 
 “Held deposit” means a captured test payment retained until refunded, not escrow or an authorization hold. Production policy requires the business's agreement and genuine original-payment linkage. Whether conditional refunds motivate sharing or goodwill is unvalidated.
 
-The main captioned video demonstrates sample recovery only. [Watch the separate optional Deposit Rescue recording](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/DepositRescue-demo.mp4).
+The main captioned video demonstrates sample recovery only. [Watch the separate optional Deposit Rescue recording](https://getghostslot.pages.dev/DepositRescue-demo.mp4).
 
 ## Run locally
 
@@ -111,7 +111,7 @@ Server tests run the handler and Stripe SDK against SQLite and a fake HTTP trans
 
 No real money moves. Live keys/events are rejected. Checkout expires after 30 minutes; its local hold has a one-minute reconciliation buffer. This payment hold differs from the 20-second offer window. A success URL alone does not prove payment.
 
-For hosting, configure secrets and set `APP_URL` to the HTTPS origin. Stripe Deposit Rescue rejects Connect routing; its test funds/refunds belong to the platform test account. Ordinary booking has an optional demo-wide Connect destination, but that is not merchant onboarding or verified per-business payout. No production payout is implemented.
+For hosting, configure secrets and set `APP_URL` to the HTTPS origin. Stripe Deposit Rescue rejects Connect routing; its test funds/refunds belong to the platform test account. Ordinary bookings use Stripe Connect per business: the owner clicks "Set up payouts" on the dashboard, finishes Stripe-hosted onboarding (Express Dashboard account), and once Stripe enables charges, customer payments are destination charges to that account with no GhostSlot fee. Refunds reverse the transfer. Before onboarding finishes, payments stay on the platform test account. Test mode only; no live payout is switched on.
 
 ## Verification before submission
 
@@ -127,7 +127,7 @@ We propose focused cancellation refill for businesses still chasing suitable cus
 
 Refund-if-resold policies also exist, including [Wildhive Callow Hall's policy](https://callowhallwildhive.onejourney.travel/cancellation-policy). Optional Deposit Rescue tests whether coordinating original payment, replacement and completion makes that easier; it is not a unique-policy claim.
 
-Before real-money pilots, add robust identity/access recovery, production sender onboarding, calendar connections, merchant-specific routing, reconciliation, support/abuse controls and agreed policies. WhatsApp has separate optional consent. One shared hackathon sender is not production multi-tenant onboarding. This prototype is not production ready.
+Before real-money pilots, add robust identity/access recovery, production sender onboarding, calendar connections, live-mode Connect review, reconciliation, support/abuse controls and agreed policies. WhatsApp has separate optional consent. One shared hackathon sender is not production multi-tenant onboarding. This prototype is not production ready.
 
 ## Supporting discovery
 
