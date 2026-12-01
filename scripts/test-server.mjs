@@ -16,11 +16,13 @@ const compile = (source) => ts.transpileModule(source, {
 const moduleUrl = (code) => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
 const modelUrl = moduleUrl(compile(await readFile(new URL('lib/model.ts', root), 'utf8')));
 const whatsappUrl=moduleUrl(compile(await readFile(new URL('lib/whatsapp.ts',root),'utf8')));
+const emailUrl=moduleUrl(compile(await readFile(new URL('lib/email.ts',root),'utf8')));
 const notificationUrl=moduleUrl(compile(await readFile(new URL('lib/notifications.ts',root),'utf8')).replace("from './whatsapp'",`from '${whatsappUrl}'`));
 const schedulerUrl=moduleUrl(compile(await readFile(new URL('lib/scheduler-auth.ts',root),'utf8')));
 const code = compile(await readFile(new URL('lib/server.ts', root), 'utf8'))
   .replace("from './model'", `from '${modelUrl}'`)
   .replace("from './notifications'", `from '${notificationUrl}'`)
+  .replace("from './email'", `from '${emailUrl}'`)
   .replace("from './scheduler-auth'", `from '${schedulerUrl}'`)
   .replace("from 'stripe'", `from '${pathToFileURL(require.resolve('stripe')).href}'`);
 const { handle } = await import(moduleUrl(code));

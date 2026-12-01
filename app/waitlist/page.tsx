@@ -1,12 +1,12 @@
 'use client';
 
 import {useEffect,useState,type FormEvent} from 'react';
-import {CalendarDays,Clock,Ghost,MapPin,MessageCircle,ShieldCheck} from 'lucide-react';
+import {CalendarDays,Clock,Ghost,Mail,MapPin,MessageCircle,ShieldCheck} from 'lucide-react';
 import {amount} from '../../lib/model';
 import './waitlist.css';
 
 type Service={id:string;name:string;category:string;duration:number;price:number};
-type WaitlistData={business:{name:string;area:string};services:Service[];whatsapp?:{ready:boolean;sender:string|null;provider:string|null}};
+type WaitlistData={business:{name:string;area:string};services:Service[];whatsapp?:{ready:boolean;sender:string|null;provider:string|null};email?:{available:boolean}};
 
 function singaporeToday(){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Singapore',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
@@ -15,7 +15,7 @@ function singaporeToday(){
 
 export default function WaitlistPage(){
  const [token,setToken]=useState(''),[data,setData]=useState<WaitlistData|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const [serviceId,setServiceId]=useState(''),[name,setName]=useState(''),[date,setDate]=useState(''),[start,setStart]=useState('09:00'),[end,setEnd]=useState('18:00'),[budget,setBudget]=useState(''),[consent,setConsent]=useState(false),[whatsappConsent,setWhatsappConsent]=useState(false),[today,setToday]=useState('');
+ const [serviceId,setServiceId]=useState(''),[name,setName]=useState(''),[date,setDate]=useState(''),[start,setStart]=useState('09:00'),[end,setEnd]=useState('18:00'),[budget,setBudget]=useState(''),[consent,setConsent]=useState(false),[whatsappConsent,setWhatsappConsent]=useState(false),[emailConsent,setEmailConsent]=useState(false),[email,setEmail]=useState(''),[today,setToday]=useState('');
  const service=data?.services.find(s=>s.id===serviceId);
 
  useEffect(()=>{
@@ -43,13 +43,15 @@ export default function WaitlistPage(){
   if(minutes(end)-minutes(start)<service.duration){setError(`Allow at least ${service.duration} minutes for this service.`);return;}
   if(!budget.trim()||!Number.isFinite(cents)||cents<1000||cents>50000){setError('Enter a maximum budget from S$10.00 to S$500.00.');return;}
   if(!consent){setError('Please agree to save these preferences and show matching offers on your private page.');return;}
+  const wantsEmail=Boolean(data?.email?.available&&emailConsent);
+  if(wantsEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())){setError('Enter a valid email address for offer alerts, or untick email alerts.');return;}
   setBusy(true);
   try{
-   const response=await fetch('/api/waitlist?token='+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({serviceId,name:name.trim(),date,start,end,budget:cents,consent:true,...(data?.whatsapp?.ready&&whatsappConsent?{whatsappConsent:true}:{})})});
-   const result=await response.json() as {customerToken?:string;error?:string};
+   const response=await fetch('/api/waitlist?token='+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({serviceId,name:name.trim(),date,start,end,budget:cents,consent:true,...(data?.whatsapp?.ready&&whatsappConsent?{whatsappConsent:true}:{}),...(wantsEmail?{emailConsent:true,email:email.trim()}:{})})});
+   const result=await response.json() as {customerToken?:string;error?:string;warning?:string};
    if(!response.ok)throw new Error(result.error||'Your request could not be saved. Please try again.');
    if(typeof result.customerToken!=='string'||!result.customerToken)throw new Error('Your private page could not be opened. Please contact the business before submitting again.');
-   location.assign('/waitlist/status?token='+encodeURIComponent(result.customerToken));
+   location.assign('/waitlist/status?token='+encodeURIComponent(result.customerToken)+(result.warning?'&notice=email':''));
   }catch(e){setError(e instanceof Error?e.message:'Your request could not be saved. Please try again.');setBusy(false);}
  }
 
@@ -69,10 +71,11 @@ export default function WaitlistPage(){
      <label htmlFor="wl-budget">Maximum budget (SGD)<div className="wl-money"><span aria-hidden="true">S$</span><input id="wl-budget" type="number" inputMode="decimal" min="10" step="0.01" max="500" value={budget} onChange={e=>setBudget(e.target.value)} required disabled={busy} placeholder="80.00" aria-describedby="wl-budget-help"/></div></label>
      <p id="wl-budget-help" className="wl-help">Choose S$10–S$500. We only match offers within this amount. Joining does not guarantee an opening.</p>
      <label className="wl-consent" htmlFor="wl-consent"><input id="wl-consent" type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required disabled={busy}/><span>I agree to save these preferences with {data.business.name} and show matching offers on my private waitlist page. I can leave the waitlist at any time.</span></label>
+     {data.email?.available&&<fieldset className="wl-whatsapp"><legend><Mail size={17} aria-hidden="true"/>Email me when an opening fits</legend><label className="wl-consent" htmlFor="wl-email-consent"><input id="wl-email-consent" type="checkbox" checked={emailConsent} onChange={e=>setEmailConsent(e.target.checked)} disabled={busy}/><span>Send me an email when {data.business.name} offers me an opening for this request. Every email has a link to stop alerts.</span></label>{emailConsent&&<label htmlFor="wl-email">Email address<input id="wl-email" type="email" value={email} onChange={e=>setEmail(e.target.value)} maxLength={254} autoComplete="email" disabled={busy} placeholder="you@example.com"/></label>}<p>Offers are first come, first served in waitlist order, and each one has a time limit, so an alert helps you not miss yours.</p></fieldset>}
      {data.whatsapp?.ready?<fieldset className="wl-whatsapp"><legend><MessageCircle size={17} aria-hidden="true"/>Optional WhatsApp alerts</legend><label className="wl-consent" htmlFor="wl-whatsapp-consent"><input id="wl-whatsapp-consent" type="checkbox" checked={whatsappConsent} onChange={e=>setWhatsappConsent(e.target.checked)} disabled={busy}/><span>I agree to receive WhatsApp alerts for this waitlist request. After joining, I’ll send a pairing message to connect my number. I can turn alerts off later.</span></label><p>Connecting shares your WhatsApp number with GhostSlot and its messaging provider. You can join without enabling alerts.</p></fieldset>:<p className="wl-channel-note"><MessageCircle size={17} aria-hidden="true"/><span>WhatsApp alerts aren’t available for this waitlist yet. Your private inbox still works.</span></p>}
      {error&&<div className="wl-error" role="alert">{error}</div>}
      <button className="wl-primary" disabled={busy} type="submit">{busy?'Saving your request…':'Join the waitlist'}</button>
-     <p className="wl-delivery-note">{data.whatsapp?.ready?'No phone or email entry is needed here. WhatsApp alerts start only after you opt in and send the pairing message. You can always check offers on your private page.':'No phone number or email is collected here. Keep your private page open or return to check offers. No WhatsApp, SMS or email is sent while the sender is unavailable.'}</p>
+     <p className="wl-delivery-note">{data.email?.available?'Email is optional. Without it, check your private page for offers.':data.whatsapp?.ready?'No phone or email entry is needed here. WhatsApp alerts start only after you opt in and send the pairing message. You can always check offers on your private page.':'No phone number or email is collected here. Keep your private page open or return to check offers. No alerts are sent while no sender is configured.'}</p>
     </form>}
    </section>}
    <footer className="wl-footer">Your preferences. Your choice. Review every offer before claiming.</footer>

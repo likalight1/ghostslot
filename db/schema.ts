@@ -64,3 +64,11 @@ export const jobTokens=sqliteTable('job_tokens',{
 export const inboundMessages=sqliteTable('inbound_messages',{
  id:text('id').primaryKey(),received:integer('received').notNull(),
 });
+export const emailSubscriptions=sqliteTable('email_subscriptions',{
+ request:text('request').primaryKey(),email:text('email').notNull(),consentedAt:integer('consented_at'),unsubscribeToken:text('unsubscribe_token').notNull().unique(),
+});
+export const emailOutbox=sqliteTable('email_outbox',{
+ offer:text('offer').primaryKey(),request:text('request').notNull(),status:text('status').notNull(),providerId:text('provider_id'),
+ errorCode:text('error_code'),attempts:integer('attempts').notNull().default(0),leaseUntil:integer('lease_until'),nextAttempt:integer('next_attempt').notNull().default(0),
+ created:integer('created').notNull(),updated:integer('updated').notNull(),
+});

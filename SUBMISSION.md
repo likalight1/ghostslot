@@ -4,86 +4,88 @@
 
 GhostSlot
 
-## Description · what does it do?
+## One line
 
-Refill the slot. Skip the chasing. GhostSlot lets a business create an empty workspace, add its own services, share a public waitlist and enter cancelled appointments. Customers choose an exact service, date, time window and budget, consent to storing their preferences, and check offers in a private in-app inbox. GhostSlot offers an opening to suitable customers sequentially, including eligible late joiners, advances after a decline or expiry, and stops when someone pays through Stripe test Checkout. Completion records recovered booking value before costs. Requests and offers are persisted; WhatsApp optionally connects through consent and signed inbound pairing. Meta/Twilio adapters and an OIDC-authenticated background job are implemented; sender setup and live WhatsApp delivery remain unverified; hosted background progression has been verified. Scheduled checks run about every five minutes with possible delays. Businesses are the proposed payers at S$20/month, with no GhostSlot booking commission: five subscriptions would earn our first S$100. Pricing is unvalidated and no sales are claimed. Sample recovery and optional Deposit Rescue remain separate.
+Cancelled appointment. Recovered revenue.
+
+## Description
+
+GhostSlot helps appointment businesses (salons, studios, clinics) refill last-minute cancellations. The business adds its services and shares a waitlist signup link with its own customers. When a booking cancels, GhostSlot finds the waitlist customers who fit the exact service, area, time window and budget, then offers the opening to one person at a time. If they pass or the timer runs out, the next person is offered it automatically. The customer claims the slot by paying through Stripe Checkout; the slot is held during checkout and a second payment for the same slot is refused. The business sees the replacement booking, then the recovered revenue once the service is done.
+
+Businesses pay a flat S$20 a month with no commission on their customers' payments; the dashboard has a working Stripe test-mode subscription for that plan. Five businesses would be our first S$100 a month. That price is our plan, not validated sales: we have no paying businesses yet. Payments run in Stripe test mode only.
+
+Open the demo and press **Try the demo**: a guided, resettable walkthrough runs one cancellation through the real server, from cancellation to matching, offer, decline, Stripe test payment, confirmation and revenue, and lets you switch between the business dashboard and each customer's phone.
 
 ## Submission links
 
-- Demo URL: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/demo
-- Set up your business: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/setup
-- Try sample recovery: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/?tour=1
-- Video URL: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/GhostSlot-demo.mp4
+- Demo URL: https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/ (the submitted `/demo` path shows the same page)
+- Video URL: **to record** (see "Video" below). Upload unlisted to YouTube and paste the link here.
 - GitHub repository URL: https://github.com/likalight1/ghostslot
 
-**Current video: sample recovery walkthrough, approximately 100 seconds.** It shows the supplied sample business/waitlist, a decline, next offer, Stripe test payment and completion. It does not show business setup, custom services, public signup or WhatsApp delivery. Do not present it as proof of the new onboarding journey. YouTube gets a playable gallery preview under the supplied rules; public/unlisted YouTube is useful but not mandatory. Test final links signed out.
+## What works today, and what does not yet
 
-## Two-minute presentation
+| Part | Status |
+|---|---|
+| Guided demo on the entrance page (`/`) | Working. Uses the real API on a sample salon; resettable. |
+| Matching and one-at-a-time offers, decline and timeout | Working; covered by `scripts/test-server.mjs`. |
+| Stripe Checkout (sandbox), signed webhooks, return verification | Working in the Stripe sandbox. Verified on 1 Dec 2026 with test card 4242: the guided demo returned from Stripe and verified the payment. |
+| Double-booking protection | Working. The guided demo's "Try to book it again" gets HTTP 409 from the server. |
+| Business onboarding: `/setup` → services → waitlist link → cancellation → dashboard (`/dashboard`) | Working. Covered by offline tests. |
+| Email offer alerts (Resend) | Built and tested offline (`scripts/test-email.mjs`): opt-in, one email per offer, unsubscribe, retries, daily cap. No Resend key on the demo yet, so the option is hidden and no email has been sent. |
+| WhatsApp alerts | Built and tested offline. No sender connected; no live delivery shown. |
+| Offers advancing with no page open | A GitHub Actions job runs on a five-minute cron, but observed runs arrived hours apart. Do not promise prompt background notification. Open pages also advance offers. |
+| GhostSlot's own S$20/month plan | Working in Stripe test mode (Stripe Billing subscription via Checkout). Verified 1 Dec 2026: subscribe, confirm on return, cancel. |
+| Live payments, payouts, live subscription billing | Not switched on. |
+| Paying businesses | None yet. |
 
-Prepare an entered business with one service and two consented customer requests before presenting; say that these records were prepared for the demo. Keep the public signup and the two private inboxes in separate tabs. Never display the owner restore key.
+The Stripe sandbox shows "unclaimed sandbox" on Checkout. It was previously reported to expire on 5 December 2026. **Claim it in Stripe before judging**, or Checkout stops working. The simulated payment path keeps the demo working either way and is labelled as simulated.
 
-**0:00–0:20 — [Show entered business and service.]**
+## Two-minute pitch (live presentation)
 
-“An appointment cancels, and the owner starts chasing the waitlist. GhostSlot handles the sequence. This is a business we entered ourselves: its service, price and duration. New workspaces start empty.”
+Open `/` in one tab. Press Restart in the demo before going on stage. Keep a recording ready in case of Wi-Fi trouble.
 
-**0:20–0:40 — [Show public signup and a customer's private inbox.]**
+**0:00–0:15 · The problem.** [Hero on screen]
+"A client cancels their 6pm appointment an hour before. For a small salon that is S$80 of chair time gone, unless the owner stops working and messages people one by one. Most don't. The slot just stays empty."
 
-“The business shares this public signup link. Customers choose the exact service, date, time and budget, and agree to save their preferences. Their offers persist in a private inbox. Optional WhatsApp connects only after consent and a verified pairing message.”
+**0:15–0:30 · What we built.** [Click *Try the demo*]
+"GhostSlot refills it for them. The salon shares a waitlist link with its own customers. When something cancels, GhostSlot does the chasing."
 
-**0:40–1:00 — [Enter cancellation; start recovery; decline first offer.]**
+**0:30–0:50 · Matching.** [Find who can take it]
+"Five customers want nails. Only two can actually take this slot: one is busy until 6:30, one's budget is too low, one's across town. Nobody gets an offer they can't use."
 
-“We enter a cancellation for that service. GhostSlot matches eligible requests and offers the opening one person at a time. The first customer declines, so the next gets a turn. Eligible late joiners can also match.”
+**0:50–1:10 · Sequential offer.** [Send the first offer → Customer view → Jamie passes]
+"Jamie gets first refusal. Here's Jamie's phone. Jamie says no thanks, and without the owner doing anything, it moves to Maya."
 
-**1:00–1:25 — [Open second offer; show Stripe test payment.]**
+**1:10–1:30 · Stripe.** [Pay with Stripe test card, or *Simulate the payment* if the network is slow]
+"Maya pays through Stripe Checkout. This is a real Stripe sandbox payment. The slot is held while she pays."
 
-“The next customer pays through genuine Stripe sandbox Checkout. No real money moves. Checkout protects the opening; confirmed payment stops the sequence. We are showing the in-app flow; WhatsApp still needs a sender and verified live delivery.”
+**1:30–1:45 · No double booking.** [Try to book it again as Jamie]
+"What if two people try to pay? The server refuses the second payment. One slot, one booking."
 
-**1:25–1:40 — [Mark completion; show recovered value.]**
+**1:45–2:00 · Money and our first S$100.** [Mark the appointment done → result; optionally flash a business dashboard with "Plan active"]
+"The owner marks it done: S$80 recovered, zero messages typed. And this is how a business pays us: a S$20 monthly Stripe subscription, no commission, so one refill covers four months. Five salons is our first S$100. We haven't sold it yet. Our next step is signing those five."
 
-“The business marks the service complete and sees the booking value recovered before costs. Background checks are scheduled about every five minutes, with possible delays. The dashboard shows the last verified authenticated tick.”
+## Video (to record, about 2 minutes)
 
-**1:40–2:00 — [Show proposed price.]**
+Record the same script on the deployed site at 1440×900, with captions. Show the "Sample business" and "Stripe test" labels on screen. Upload to YouTube as unlisted and check it plays in a signed-out window. The existing `GhostSlot-demo.mp4` predates onboarding and the guided demo; label it "earlier walkthrough" if it is used at all.
 
-“We propose S$20 per business per month, with no booking commission. Five subscribers earns our first S$100. We will start with owners still handling cancellations manually and test whether completed replacements and time saved justify the subscription.”
+## Questions to prepare for
 
-Rehearse with the actual UI. A clearly identified recording is a fallback for Checkout latency. The existing sample video does not cover setup: label it accurately if used. Never describe simulated payment as Stripe-confirmed.
+**Where do customers come from?** The business's own customers, through its own waitlist link. GhostSlot is not a marketplace.
 
-## Product scope and honest limits
+**Doesn't this exist?** Partly. [Fresha has automated waitlist updates](https://www.fresha.com/help-center/knowledge-base/calendar/169-send-waitlist-updates) and [Fill The Chair markets cancellation broadcasts](https://fillthechair.com/). Our bet is a focused add-on for businesses that don't want to switch booking systems: one offer at a time, payment claims the slot. Whether that is enough to win customers is unproven.
 
-- Entered business name/area, custom services and cancellation records are persisted; no sample data is required in a new workspace.
-- The public waitlist accepts exact-service preferences and explicit consent to storage/in-app offers. Customers have private inboxes and can leave. Leaving does not cancel an existing booking.
-- Matching checks active consented requests, exact service, business/area, date, available window and budget. Late joiners can become eligible on subsequent state checks.
-- In-app offers persist. Meta/Twilio adapters support optional consent, signed pairing, masked phone display, STOP/disable and delivery receipts. No sender is configured yet; live delivery remains unverified. SMS/email and contact import are not connected.
-- GitHub schedules background checks about every five minutes using OIDC, with no shared cron secret. Runs may be delayed; a hosted run has verified offer progression without browser reads. Page reads also reconcile expiry.
-- Payment is Stripe test mode. Atomic holds, payment validation and webhooks support claim/confirmation. New onboarding end-to-end and hosted checks must be completed before claiming they passed.
-- The private owner restore link grants bearer access to the workspace. It is not verified business identity, production account recovery or Stripe Connect onboarding. Private customer links are also bearer links.
-- No external calendar integration, merchant payouts or subscription billing. Entering a cancellation does not mutate another booking system. Not ready for real-money use.
+**Why payment instead of a reply?** Replies are not commitments. Payment is, and it prevents two people turning up for one slot.
 
-## Questions worth preparing for
+**What is the first S$100?** Five subscriptions at S$20 a month. Recovered booking value belongs to the business; it is not our revenue.
 
-**Where do customers come from?** The business shares its public signup link with its existing audience. GhostSlot has no guaranteed marketplace demand. Customers enter preferences themselves; this does not prove acquisition or retention.
+**What is Deposit Rescue?** An optional, separate sample flow (customer shares a replacement link; original deposit refunded after the replacement is completed). Not needed for the main product.
 
-**Why use it over WhatsApp?** It coordinates matching, sequential offers, exclusive claims and payment state. Customers can always use their private inbox. WhatsApp adapters exist, but sender setup and live delivery need verification; time savings require pilot evidence.
+## Final checks before submitting
 
-**Doesn't this exist?** Yes. [Fresha has automated WhatsApp waitlist updates](https://www.fresha.com/help-center/knowledge-base/calendar/169-send-waitlist-updates), [Fill The Chair markets cancellation broadcasts](https://fillthechair.com/), and [Stripe Payment Links support payment limits](https://docs.stripe.com/payment-links/customize). Our hypothesis is a focused workflow for businesses still coordinating across tools. Differentiation remains unproven.
-
-**What is the first S$100?** Five S$20 business subscriptions, proposed and unvalidated. Recovered booking value belongs to the business and is before costs; it is not GhostSlot revenue or proven incremental profit.
-
-**What is Deposit Rescue?** An optional sample: a cancelling customer shares a replacement link, and the original deposit is refunded after replacement completion. S$20 deposit + S$80 replacement − S$20 refund leaves S$80 before costs. It is separate from the main setup/waitlist flow.
-
-## Final submission checks
-
-- Create a genuinely empty workspace, add two different services and restore owner access in a separate browser.
-- Register customers through the public signup. Test consent, exact-service isolation, time/budget constraints, late joins and leaving.
-- Enter a cancellation; test decline/expiry, paused offers, checkout protection, payment stopping offers and completed value.
-- Verify customer attribution: the first declining customer must not see the second customer's paid booking as their own.
-- Test cancelled/failed Checkout and refunds; confirm signed-webhook state without relying on browser return.
-- Check mobile layouts and every public link signed out. Private keys/customer links must not appear in the video or repository.
-- Label the current recording “sample recovery”; do not imply it demonstrates the new onboarding.
-- Record actual test outcomes before saying they passed. Keep an offline video and a known-working sample fallback.
-
-## Integration evidence boundary
-
-Offline WhatsApp/background tests pass; no external messages were sent. Hosted scheduler verification passed without browser reads. Live WhatsApp delivery is pending. The user must finish provider-account/sender setup. Pair each consenting test customer and verify delivered/read callbacks before claiming live operation. Accepted/sent is not delivered. See `WHATSAPP-SETUP.md`; this is one shared hackathon sender, not production multi-tenant onboarding.
-
-Hosted background verification: [successful authenticated run](https://github.com/likalight1/ghostslot/actions/runs/46236610383) on 29 November 2026 expired one offer with zero processing errors and no dashboard/customer reads during the check. The workflow is active on a roughly five-minute schedule; this test used its manual dispatch trigger.
+- Deploy this version and confirm `/`, `/demo`, `/setup`, `/dashboard` load signed out.
+- Run the guided demo on the deployed site once with Stripe and once with simulation.
+- Claim the Stripe sandbox, or confirm its expiry date.
+- Optional: add `RESEND_API_KEY` and `EMAIL_FROM` (verified domain) as secrets, apply migration 0009, join a business waitlist with your own email and confirm one offer email arrives before claiming email alerts work.
+- Record and upload the video; test the link signed out.
+- Never show the owner restore link or private customer links on screen.

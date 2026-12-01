@@ -1,10 +1,11 @@
 import Stripe from 'stripe';
+import {emailConfig,emailPreference,emailStatus,emailView,syncEmailAlerts,dispatchEmailAlerts,emailUnsubscribe,validEmail,type EmailEnv} from './email';
 import {publicWhatsApp,whatsappPreference,whatsappStatus,whatsappWebhook,syncNotifications,dispatchNotifications,notificationView} from './notifications';
 import {schedulerIdentity,type SchedulerEnv} from './scheduler-auth';
 import type {WhatsAppEnv} from './whatsapp';
 import { sampleSlots, tomorrow, categories, serviceCategories, areas, matches, minutes, fee, type Slot, type Want, type DepositRescue, type RescueStatus, type Automation, type AutoOffer } from './model';
 
-type Env=WhatsAppEnv&SchedulerEnv&{WHATSAPP_TWILIO_SANDBOX_JOIN_CODE?:string;WHATSAPP_MAX_DAILY_MESSAGES?:string;DB?:D1Database;STRIPE_SECRET_KEY?:string;STRIPE_WEBHOOK_SECRET?:string;STRIPE_CONNECTED_ACCOUNT_ID?:string;APP_URL?:string};
+type Env=WhatsAppEnv&SchedulerEnv&EmailEnv&{WHATSAPP_TWILIO_SANDBOX_JOIN_CODE?:string;WHATSAPP_MAX_DAILY_MESSAGES?:string;DB?:D1Database;STRIPE_SECRET_KEY?:string;STRIPE_WEBHOOK_SECRET?:string;STRIPE_CONNECTED_ACCOUNT_ID?:string;APP_URL?:string};
 const json=(data:unknown,status=200,headers:Record<string,string>={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...headers}});
 const id=()=>crypto.randomUUID();
 const ready=(env:Env)=>Boolean(env.STRIPE_SECRET_KEY&&/^(sk_test_|rk_test_|rkcs_test_)/.test(env.STRIPE_SECRET_KEY));
@@ -13,9 +14,9 @@ function db(env:Env){if(!env.DB)throw new Error('Database not configured. Apply 
 async function log(env:Env,demo:string,label:string,slot:string|null=null,eventId=id()){await db(env).prepare('INSERT OR IGNORE INTO events (id,demo,slot,label,at) VALUES (?,?,?,?,?)').bind(eventId,demo,slot,label,Date.now()).run();}
 async function seed(env:Env){const demo=id(),date=tomorrow(),database=db(env);const statements=[database.prepare('INSERT INTO demos (id,created) VALUES (?,?)').bind(demo,Date.now())];
  for(const sample of sampleSlots){const slot=id();statements.push(database.prepare('INSERT INTO slots (id,demo,business,service,category,area,date,time,duration,price,original,status,connected) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)').bind(slot,demo,sample.business,sample.service,sample.category,sample.area,date,sample.time,sample.duration,sample.price,sample.price,sample.category==='Nails'?'cancelled':'released'));}
- const people=[['Jamie','Nails','Tanjong Pagar','17:00','20:00',9000],['Maya','Nails','Tanjong Pagar','17:30','20:00',9000],['Alex','Hair','Tanjong Pagar','17:00','20:00',7500],['Daniel','Hair','Tanjong Pagar','17:00','19:00',6500],['Priya','Massage','Orchard','18:00','21:00',11000],['Nora','Massage','Orchard','18:00','21:00',9000],['Chloe','Fitness','Bugis','18:00','20:00',5000],['Aaron','Fitness','Bugis','18:00','20:00',4000]];
+ const people=[['Jamie','Nails','Tanjong Pagar','17:00','20:00',9000],['Maya','Nails','Tanjong Pagar','17:30','20:00',9000],['Wei Ling','Nails','Tanjong Pagar','18:30','20:00',9000],['Sarah','Nails','Tanjong Pagar','17:00','20:00',6000],['Ken','Nails','Bugis','17:00','20:00',9000],['Alex','Hair','Tanjong Pagar','17:00','20:00',7500],['Daniel','Hair','Tanjong Pagar','17:00','19:00',6500],['Priya','Massage','Orchard','18:00','21:00',11000],['Nora','Massage','Orchard','18:00','21:00',9000],['Chloe','Fitness','Bugis','18:00','20:00',5000],['Aaron','Fitness','Bugis','18:00','20:00',4000]];
  for(const [name,category,area,start,end,budget] of people)statements.push(database.prepare('INSERT INTO requests (id,demo,name,category,area,date,start,end,budget) VALUES (?,?,?,?,?,?,?,?,?)').bind(id(),demo,name,category,area,date,start,end,budget));
- await database.batch(statements);await log(env,demo,'Fresh demo created · 4 fictional businesses, 8 sample requests');return demo;
+ await database.batch(statements);await log(env,demo,'Fresh demo created · 4 fictional businesses, 11 sample requests');return demo;
 }
 function cookie(request:Request){const token=request.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('ghostslot_demo='))?.split('=')[1];return token&&/^[a-f0-9-]{36}$/.test(token)?token:null;}
 async function session(request:Request,env:Env){let demo=cookie(request);if(demo&&!await db(env).prepare('SELECT id FROM demos WHERE id=?').bind(demo).first())demo=null;return demo;}
@@ -88,7 +89,7 @@ async function publicWaitlist(request:Request,env:Env){
  if(!business)return json({error:'This business waitlist could not be found.'},404);
  if(request.method==='GET'){
   const services=(await db(env).prepare('SELECT * FROM services WHERE demo=? AND active=1 ORDER BY rowid').bind(business.demo).all<ServiceRow>()).results;
-  return json({business:businessView(business),services:services.map(serviceView),whatsapp:publicWhatsApp(env)});
+  return json({business:businessView(business),services:services.map(serviceView),whatsapp:publicWhatsApp(env),email:{available:emailConfig(env).ready}});
  }
  if(request.method!=='POST')return json({error:'Not found'},405);const body=await readInput(request);
  const service=await db(env).prepare('SELECT * FROM services WHERE id=? AND demo=? AND active=1').bind(String(body.serviceId||''),business.demo).first<ServiceRow>();
@@ -99,6 +100,7 @@ async function publicWaitlist(request:Request,env:Env){
  const created=await db(env).prepare('INSERT INTO requests (id,demo,name,category,area,date,start,end,budget,service_id,consent_at,active,customer_token) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,? WHERE EXISTS (SELECT 1 FROM services WHERE id=? AND demo=? AND active=1)').bind(requestId,business.demo,body.name.trim(),service.category,business.area,body.date,body.start,body.end,body.budget,service.id,Date.now(),customerToken,service.id,business.demo).run();
  if(!created.meta.changes)return json({error:'This service was archived before your request could be saved.'},409);
  if(body.whatsappConsent===true)await whatsappPreference(env,requestId,true);
+ if(body.emailConsent===true&&emailConfig(env).ready){if(!validEmail(body.email))return json({customerToken,warning:'Your request is saved, but that email address looks invalid. Add it again from your private page.'});await emailPreference(env,requestId,body.email);}
  // Customer signup never replaces the merchant session cookie.
  return json({customerToken});
 }
@@ -110,16 +112,18 @@ async function publicWaitlistStatus(request:Request,env:Env){
  if(!business||!service)return json({error:'This request is unavailable.'},404);
  if(request.method==='POST'){
   const body=await readInput(request);
-  if(body.action==='leave'){await db(env).prepare('UPDATE requests SET active=0,consent_at=NULL WHERE id=?').bind(want.id).run();await whatsappPreference(env,want.id,false);}
+  if(body.action==='leave'){await db(env).prepare('UPDATE requests SET active=0,consent_at=NULL WHERE id=?').bind(want.id).run();await whatsappPreference(env,want.id,false);await emailPreference(env,want.id,null);}
+  else if(body.action==='email-enable'&&emailConfig(env).ready&&body.consent===true&&want.active&&want.consent_at){if(!validEmail(body.email))return json({error:'Enter a valid email address.'},400);await emailPreference(env,want.id,body.email);}
+  else if(body.action==='email-disable'){await emailPreference(env,want.id,null);}
   else if(body.action==='whatsapp-enable'&&body.consent===true&&want.active&&want.consent_at){await whatsappPreference(env,want.id,true);}
   else if(body.action==='whatsapp-disable'){await whatsappPreference(env,want.id,false);}
-  else return json({error:'Choose leave, or explicitly enable/disable WhatsApp for an active request.'},400);
+  else return json({error:'Choose leave, or explicitly enable/disable WhatsApp or email alerts for an active request.'},400);
  }else if(request.method!=='GET')return json({error:'Not found'},405);
  const slots=(await db(env).prepare("SELECT * FROM slots WHERE demo=? AND service_id=? AND source='business'").bind(want.demo,service.id).all<Slot>()).results;
  for(const row of slots){await refreshHold(env,row);await advanceAuto(env,(await slotFor(env,row.demo,row.id))!);}
  want=(await db(env).prepare('SELECT * FROM requests WHERE id=?').bind(want.id).first<Want>())!;
  const offers=(await db(env).prepare('SELECT auto_offers.id,auto_offers.token,auto_offers.status,auto_offers.expires_at,slots.service,slots.date,slots.time,slots.price,auto_campaigns.status AS campaign_status,CASE WHEN auto_offers.hold IS NOT NULL AND auto_offers.hold=slots.hold THEN slots.status ELSE NULL END AS booking_status FROM auto_offers JOIN slots ON slots.id=auto_offers.slot JOIN auto_campaigns ON auto_campaigns.slot=slots.id WHERE auto_offers.request=? AND slots.demo=? ORDER BY slots.date,slots.time').bind(want.id,want.demo).all<{id:string;token:string;status:string;expires_at:number|null;service:string;date:string;time:string;price:number;campaign_status:string;booking_status:string|null}>()).results;
- return json({business:businessView(business),whatsapp:await whatsappStatus(env,want.id,token),request:{name:want.name,date:want.date,start:want.start,end:want.end,budget:want.budget,active:Boolean(want.active),fulfilled:offers.some(x=>x.status==='claimed'&&['paid','completed'].includes(x.booking_status||'')),service:{name:service.name,category:service.category,duration:service.duration,price:service.price}},offers:await Promise.all(offers.map(async x=>({notification:await notificationView(env,x.id),token:x.token,status:x.status,expiresAt:x.expires_at,service:x.service,date:x.date,time:x.time,price:x.price,campaignStatus:x.campaign_status,...(x.booking_status?{bookingStatus:x.booking_status}:{})})))});
+ return json({business:businessView(business),whatsapp:await whatsappStatus(env,want.id,token),email:await emailStatus(env,want.id),request:{name:want.name,date:want.date,start:want.start,end:want.end,budget:want.budget,active:Boolean(want.active),fulfilled:offers.some(x=>x.status==='claimed'&&['paid','completed'].includes(x.booking_status||'')),service:{name:service.name,category:service.category,duration:service.duration,price:service.price}},offers:await Promise.all(offers.map(async x=>({notification:await notificationView(env,x.id),email:await emailView(env,x.id),token:x.token,status:x.status,expiresAt:x.expires_at,service:x.service,date:x.date,time:x.time,price:x.price,campaignStatus:x.campaign_status,...(x.booking_status?{bookingStatus:x.booking_status}:{})})))});
 }
 type CampaignRow={slot:string;status:Automation['status'];window_seconds:number;paused_at:number|null;created:number};
 type OfferRow={id:string;slot:string;request:string;name:string;position:number;status:AutoOffer['status'];token:string;expires_at:number|null;reason:string|null;hold:string|null};
@@ -134,7 +138,7 @@ async function appendBusinessOffers(env:Env,slot:Slot){
 }
 // Reads and the authenticated background worker share the same durable state machine.
 async function advanceAuto(env:Env,slot:Slot){
- try{await advanceAutoState(env,slot);}finally{if(slot.source==='business')await syncNotifications(env,slot.id);}
+ try{await advanceAutoState(env,slot);}finally{if(slot.source==='business'){await syncNotifications(env,slot.id);try{await syncEmailAlerts(env,slot.id);await dispatchEmailAlerts(env,2);}catch(error){console.error('email alert dispatch failed',error);}}}
 }
 async function advanceAutoState(env:Env,slot:Slot){
  if(slot.source==='business'&&slot.status==='released'&&new Date(slot.date+'T'+slot.time+':00+08:00').getTime()<=Date.now()){
@@ -168,7 +172,7 @@ async function advanceAutoState(env:Env,slot:Slot){
  await db(env).prepare("UPDATE auto_offers SET status='offered',reason='Offer ready in customer portal; no message sent',expires_at=? WHERE id=(SELECT id FROM auto_offers WHERE slot=? AND status='queued' AND EXISTS (SELECT 1 FROM requests WHERE id=auto_offers.request AND active=1 AND (?<>'business' OR consent_at IS NOT NULL)) ORDER BY position LIMIT 1) AND NOT EXISTS (SELECT 1 FROM auto_offers WHERE slot=? AND status='offered') AND EXISTS (SELECT 1 FROM slots WHERE id=? AND status='released') AND EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=? AND status='running')").bind(now+campaign.window_seconds*1000,slot.id,slot.source,slot.id,slot.id,slot.id).run();
  await db(env).prepare("UPDATE auto_campaigns SET status='exhausted' WHERE slot=? AND status='running' AND NOT EXISTS (SELECT 1 FROM auto_offers WHERE slot=? AND status IN ('queued','offered')) AND EXISTS (SELECT 1 FROM slots WHERE id=? AND status='released')").bind(slot.id,slot.id,slot.id).run();
 }
-async function automationView(env:Env,slot:string):Promise<Automation|null>{const campaign=await campaignFor(env,slot);if(!campaign)return null;const offers=await offersFor(env,slot);return {status:campaign.status,windowSeconds:campaign.window_seconds,eligibleCount:offers.length,offers:await Promise.all(offers.map(async x=>({id:x.id,name:x.name,status:x.status,token:x.token,expiresAt:x.expires_at,reason:x.reason,notification:await notificationView(env,x.id)})))};}
+async function automationView(env:Env,slot:string):Promise<Automation|null>{const campaign=await campaignFor(env,slot);if(!campaign)return null;const offers=await offersFor(env,slot);return {status:campaign.status,windowSeconds:campaign.window_seconds,eligibleCount:offers.length,offers:await Promise.all(offers.map(async x=>({id:x.id,name:x.name,status:x.status,token:x.token,expiresAt:x.expires_at,reason:x.reason,notification:await notificationView(env,x.id),email:await emailView(env,x.id)})))};}
 async function startAuto(env:Env,slot:Slot,seconds:unknown){
  if(![20,60,300].includes(Number(seconds)))return json({error:'Choose a 20, 60 or 300 second demo offer window.'},400);
  if(await rescueFor(env,slot.id))return json({error:'Automatic refill and Deposit Rescue use separate demo appointments. Reset to switch.'},409);
@@ -322,11 +326,50 @@ async function snapshot(env:Env,demo:string){let rows=(await db(env).prepare('SE
  const automations=await Promise.all(rows.map(row=>automationView(env,row.id)));
  const business=await businessFor(env,demo),services=(await db(env).prepare('SELECT * FROM services WHERE demo=? ORDER BY rowid').bind(demo).all<ServiceRow>()).results;
  if(business)await dispatchNotifications(env);
- return {business:business?{...businessView(business),waitlistToken:business.public_token,whatsapp:publicWhatsApp(env),scheduler:await schedulerStatus(env)}:null,services:services.map(s=>({...serviceView(s),active:Boolean(s.active)})),slots:rows.map(({hold,checkout,payment,refund,...row},index)=>{const rescue=rescues.find(x=>x.slot===row.id);return {...row,checkoutPending:Boolean(checkout),share_token:links.find(x=>x.slot===row.id)?.token||null,rescue:rescue?rescueView(rescue):null,automation:automations[index]};}),requests:requests.map(({customer_token,...want})=>({...want,active:Boolean(want.active)})),events,stripeReady:ready(env),connectReady:Boolean(env.STRIPE_CONNECTED_ACCOUNT_ID),webhookReady:Boolean(env.STRIPE_WEBHOOK_SECRET)};
+ return {business:business?{...businessView(business),waitlistToken:business.public_token,whatsapp:publicWhatsApp(env),scheduler:await schedulerStatus(env),plan:await planFor(env,demo)}:null,services:services.map(s=>({...serviceView(s),active:Boolean(s.active)})),slots:rows.map(({hold,checkout,payment,refund,...row},index)=>{const rescue=rescues.find(x=>x.slot===row.id);return {...row,checkoutPending:Boolean(checkout),share_token:links.find(x=>x.slot===row.id)?.token||null,rescue:rescue?rescueView(rescue):null,automation:automations[index]};}),requests:requests.map(({customer_token,...want})=>({...want,active:Boolean(want.active)})),events,stripeReady:ready(env),connectReady:Boolean(env.STRIPE_CONNECTED_ACCOUNT_ID),webhookReady:Boolean(env.STRIPE_WEBHOOK_SECRET)};
+}
+
+// GhostSlot's own S$20/month plan: a Stripe Billing subscription in test mode. State lives in worker_state (no migration).
+const PLAN_PRICE=2000;
+type Plan={status:string;session:string;subscription:string|null;periodEnd:number|null;amount:number;mode:'stripe_test'};
+async function planFor(env:Env,demo:string):Promise<Plan|null>{const row=await db(env).prepare('SELECT value FROM worker_state WHERE key=?').bind('plan:'+demo).first<{value:string}>();if(!row)return null;try{return JSON.parse(row.value) as Plan;}catch{return null;}}
+async function savePlan(env:Env,demo:string,plan:Plan){await db(env).prepare('INSERT INTO worker_state (key,value,at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,at=excluded.at').bind('plan:'+demo,JSON.stringify(plan),Date.now()).run();}
+async function planFromSubscription(env:Env,demo:string,subscriptionId:string,session:string){const sub=await stripe(env).subscriptions.retrieve(subscriptionId);const item=sub.items.data[0] as {current_period_end?:number}|undefined;const plan:Plan={status:sub.status,session,subscription:sub.id,periodEnd:item?.current_period_end??null,amount:PLAN_PRICE,mode:'stripe_test'};await savePlan(env,demo,plan);return plan;}
+async function syncPlan(env:Env,cs:Stripe.Checkout.Session){
+ const demo=cs.metadata?.ghostslot_plan||'';if(cs.livemode||cs.mode!=='subscription'||!demo||cs.status!=='complete')return null;
+ const current=await planFor(env,demo);if(!current||current.session!==cs.id)return null;
+ const subscriptionId=typeof cs.subscription==='string'?cs.subscription:cs.subscription?.id;if(!subscriptionId)return null;
+ const wasActive=current.status==='active';const plan=await planFromSubscription(env,demo,subscriptionId,cs.id);
+ if(!wasActive&&plan.status==='active')await log(env,demo,'GhostSlot plan started · S$20/month Stripe test subscription',null,'plan-'+subscriptionId);
+ return plan;
+}
+async function planAction(env:Env,url:URL,demo:string,path:string){
+ if(!ready(env))return json({error:'Stripe test mode is not configured for this deployment.'},503);
+ const plan=await planFor(env,demo);
+ if(path==='plan-start'){
+  if(plan&&['active','trialing','past_due'].includes(plan.status))return json({...await snapshot(env,demo),notice:'Your GhostSlot plan is already active.'});
+  const origin=env.APP_URL||url.origin;
+  const cs=await stripe(env).checkout.sessions.create({mode:'subscription',line_items:[{quantity:1,price_data:{currency:'sgd',unit_amount:PLAN_PRICE,recurring:{interval:'month'},product_data:{name:'GhostSlot business plan',description:'Automatic cancellation refill. Hackathon test mode; no real charge.'}}}],client_reference_id:demo,metadata:{ghostslot_plan:demo},subscription_data:{metadata:{ghostslot_plan:demo}},success_url:`${origin}/dashboard?plan=success&session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${origin}/dashboard?plan=cancel`});
+  await savePlan(env,demo,{status:'checkout',session:cs.id,subscription:null,periodEnd:null,amount:PLAN_PRICE,mode:'stripe_test'});
+  return json({url:cs.url});
+ }
+ if(!plan)return json({error:'No GhostSlot plan has been started for this business.'},404);
+ if(path==='plan-check'){
+  const cs=await stripe(env).checkout.sessions.retrieve(plan.session);const synced=await syncPlan(env,cs);
+  return json({...await snapshot(env,demo),notice:synced?.status==='active'?'Plan active. Stripe confirmed the S$20/month test subscription.':'Stripe has not confirmed the subscription yet.'});
+ }
+ if(path==='plan-cancel'){
+  if(!plan.subscription)return json({error:'There is no subscription to cancel.'},409);
+  await stripe(env).subscriptions.cancel(plan.subscription);await planFromSubscription(env,demo,plan.subscription,plan.session);
+  await log(env,demo,'GhostSlot plan cancelled in Stripe test mode');
+  return json({...await snapshot(env,demo),notice:'Plan cancelled. No further test charges.'});
+ }
+ return json({error:'Not found'},404);
 }
 async function webhook(request:Request,env:Env){if(!ready(env)||!env.STRIPE_WEBHOOK_SECRET)return json({error:'Webhook not configured'},503);let event:Stripe.Event;try{event=await stripe(env).webhooks.constructEventAsync(await request.text(),request.headers.get('stripe-signature')||'',env.STRIPE_WEBHOOK_SECRET,undefined,Stripe.createSubtleCryptoProvider());}catch{return json({error:'Invalid Stripe signature'},400);}if(event.livemode)return json({error:'Live events are not accepted by this demo'},400);
  if(await db(env).prepare('SELECT id FROM events WHERE id=?').bind(event.id).first())return json({received:true,duplicate:true});
- if(['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)){await fulfill(env,event.data.object as Stripe.Checkout.Session,event.id);}
+ if(['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)){const cs=event.data.object as Stripe.Checkout.Session;if(cs.mode==='subscription')await syncPlan(env,cs);else await fulfill(env,cs,event.id);}
+ if(['customer.subscription.updated','customer.subscription.deleted'].includes(event.type)){const sub=event.data.object as Stripe.Subscription;const demo=sub.metadata?.ghostslot_plan||'';const plan=demo?await planFor(env,demo):null;if(plan&&plan.subscription===sub.id)await planFromSubscription(env,demo,sub.id,plan.session);}
  if(event.type==='checkout.session.expired'){const cs=event.data.object as Stripe.Checkout.Session;const meta=cs.metadata||{};const row=await slotFor(env,meta.ghostslot_demo||'',meta.slot_id||'');if(row&&row.checkout===cs.id&&row.status==='holding'){const changed=await db(env).prepare("UPDATE slots SET status='released',hold=NULL,hold_until=NULL,checkout=NULL,customer=NULL,mode=NULL WHERE id=? AND status='holding' AND hold=? AND checkout=?").bind(row.id,row.hold,cs.id).run();if(changed.meta.changes)await log(env,row.demo,'Stripe checkout expired · slot released',row.id,event.id);}}
  if(['refund.updated','refund.failed','refund.created'].includes(event.type)){const refund=event.data.object as Stripe.Refund;const row=await db(env).prepare('SELECT * FROM slots WHERE refund=?').bind(refund.id).first<Slot>();if(row){await applyRefund(env,row,refund);await log(env,row.demo,'Stripe refund status: '+refund.status,row.id,event.id);}const rescue=await db(env).prepare('SELECT * FROM deposit_rescues WHERE refund=?').bind(refund.id).first<RescueRow>();if(rescue)await applyRescueRefund(env,rescue,refund,event.id);}
  return json({received:true});
@@ -351,7 +394,7 @@ async function publicClaim(request:Request,env:Env){
  if(!request.headers.get('content-type')?.includes('application/json'))return json({error:'JSON is required'},415);
  const raw=await request.text();if(raw.length>2000)return json({error:'Request too large'},413);
  let body:any;try{body=JSON.parse(raw);}catch{return json({error:'Invalid JSON'},400);}
- if(body.action==='verify'||body.action==='cancel'){
+ if(body.action==='verify'||body.action==='cancel'||body.action==='check'){
   if(!row.hold||row.hold!==claimCookie(request))return json({error:'This checkout belongs to another visitor.'},403);
   if(!row.checkout||!ready(env))return json({error:'No Stripe checkout to check.'},409);
   if(body.action==='verify'&&body.sessionId!==row.checkout)return json({error:'Checkout does not match this booking.'},403);
@@ -388,8 +431,8 @@ async function publicClaim(request:Request,env:Env){
   return reply((await slotFor(env,row.demo,row.id))!,{ownBooking:true,mode:'simulation',notice:'Simulated payment successful. Your demo booking is confirmed.'},headers);
  }
  try{
-  const origin=env.APP_URL||url.origin,base=`${origin}/claim?token=${token}${offerToken?'&offer='+encodeURIComponent(offerToken):''}`,destination=env.STRIPE_CONNECTED_ACCOUNT_ID;
-  const cs=await stripe(env).checkout.sessions.create({mode:'payment',allowed_payment_method_types:['card'],line_items:[{quantity:1,price_data:{currency:'sgd',unit_amount:row.price,product_data:{name:`${row.service} at ${row.business}`,description:`${row.date} · ${row.time} SGT · shared slot link · test booking`}}}],client_reference_id:row.id,metadata:{ghostslot_demo:row.demo,slot_id:row.id,hold_id:hold},payment_intent_data:{metadata:{ghostslot_demo:row.demo,slot_id:row.id},...(destination?{transfer_data:{destination}}:{})},expires_at:Math.floor(Date.now()/1000)+30*60,success_url:`${base}&checkout=success&session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${base}&checkout=cancel`},{idempotencyKey:hold});
+  const origin=env.APP_URL||url.origin,guided=body.returnTo==='guided'&&row.source!=='business'&&Boolean(offerToken),base=guided?`${origin}/?claim=${token}&offer=${encodeURIComponent(offerToken)}`:`${origin}/claim?token=${token}${offerToken?'&offer='+encodeURIComponent(offerToken):''}`,anchor=guided?'#try':'',destination=env.STRIPE_CONNECTED_ACCOUNT_ID;
+  const cs=await stripe(env).checkout.sessions.create({mode:'payment',allowed_payment_method_types:['card'],line_items:[{quantity:1,price_data:{currency:'sgd',unit_amount:row.price,product_data:{name:`${row.service} at ${row.business}`,description:`${row.date} · ${row.time} SGT · shared slot link · test booking`}}}],client_reference_id:row.id,metadata:{ghostslot_demo:row.demo,slot_id:row.id,hold_id:hold},payment_intent_data:{metadata:{ghostslot_demo:row.demo,slot_id:row.id},...(destination?{transfer_data:{destination}}:{})},expires_at:Math.floor(Date.now()/1000)+30*60,success_url:`${base}&checkout=success&session_id={CHECKOUT_SESSION_ID}${anchor}`,cancel_url:`${base}&checkout=cancel${anchor}`},{idempotencyKey:hold});
   await db(env).prepare('UPDATE slots SET checkout=?,connected=? WHERE id=? AND hold=?').bind(cs.id,destination?1:0,row.id,hold).run();
   await log(env,row.demo,'Shared slot link opened Stripe Checkout · payment pending',row.id);
   return json({url:cs.url},200,headers);
@@ -417,6 +460,7 @@ export async function runBackgroundRefill(env:Env){
    await database.prepare('UPDATE auto_campaigns SET last_tick=? WHERE slot=?').bind(Date.now(),row.id).run();
   }
   try{delivery=await dispatchNotifications(env,10);}catch{errors++;}
+  try{await dispatchEmailAlerts(env,10);}catch{errors++;}
   await database.prepare("INSERT INTO worker_state (key,value,at) VALUES ('refill_last_run',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,at=excluded.at").bind(errors?'partial_failure':'ok',Date.now()).run();
   await database.prepare('DELETE FROM job_tokens WHERE expires<?').bind(Date.now()-86400000).run();
   return {processed,errors,expiredOffers,...delivery};
@@ -433,6 +477,7 @@ export async function handle(request:Request,env:Env){try{const url=new URL(requ
  if(path==='internal/refill')return await backgroundEndpoint(request,env);
  if(path==='whatsapp/meta')return await whatsappWebhook(request,env,'meta');
  if(path==='whatsapp/twilio')return await whatsappWebhook(request,env,'twilio');
+ if(path==='email/unsubscribe'&&request.method==='GET')return await emailUnsubscribe(request,env);
  if(path==='webhook'&&request.method==='POST')return await webhook(request,env);
  if(request.method==='POST'&&request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Origin not allowed'},403);
  if(path==='claim')return await publicClaim(request,env);
@@ -450,6 +495,7 @@ export async function handle(request:Request,env:Env){try{const url=new URL(requ
  const raw=await request.text();if(raw.length>8000)return json({error:'Request too large'},413);let body:Record<string,any>;try{body=JSON.parse(raw);}catch{return json({error:'Invalid JSON'},400);}
  if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'A JSON object is required'},400);
  const business=await businessFor(env,demo);
+ if(['plan-start','plan-check','plan-cancel'].includes(path)){if(!business)return json({error:'Create or resume your business workspace first.'},403);return await planAction(env,url,demo,path);}
  if(['business-recovery','business-service','service-archive','business-cancellation'].includes(path)){
   if(!business)return json({error:'Create or resume your business workspace first.'},403);
   return await ownerBusinessAction(request,env,demo,path,body,business);
@@ -504,7 +550,7 @@ export async function handle(request:Request,env:Env){try{const url=new URL(requ
  if(path==='simulate'&&body.outcome==='decline'){await log(env,demo,'Simulation: card declined · slot remains available',row.id);return json({...await snapshot(env,demo),notice:'Payment declined. No booking or fee was created.'});}
  const hold=id(),mode=path==='checkout'?'stripe_test':'simulation';const locked=await db(env).prepare("UPDATE slots SET status='holding',hold=?,hold_until=?,customer=?,mode=? WHERE id=? AND status='released' AND NOT EXISTS (SELECT 1 FROM auto_campaigns WHERE slot=slots.id AND status<>'stopped')").bind(hold,Date.now()+31*60000,want.name,mode,row.id).run();if(!locked.meta.changes)return json({error:'Someone else just claimed this slot, or automatic refill started. Refresh to continue.'},409);
  if(path==='simulate'){await db(env).prepare("UPDATE slots SET status='paid',hold_until=NULL WHERE id=? AND hold=? AND status='holding'").bind(row.id,hold).run();await log(env,demo,'Simulation: payment confirmed · '+want.name,row.id);}
- else {let cs:Stripe.Checkout.Session;try{const origin=env.APP_URL||url.origin;const destination=env.STRIPE_CONNECTED_ACCOUNT_ID;cs=await stripe(env).checkout.sessions.create({mode:'payment',allowed_payment_method_types:['card'],line_items:[{quantity:1,price_data:{currency:'sgd',unit_amount:row.price,product_data:{name:`${row.service} at ${row.business}`,description:`${row.date} · ${row.time} SGT · ${row.duration} minutes · Hackathon test booking`}}}],client_reference_id:row.id,metadata:{ghostslot_demo:demo,slot_id:row.id,hold_id:hold},payment_intent_data:{metadata:{ghostslot_demo:demo,slot_id:row.id},...(destination?{transfer_data:{destination}}:{})},expires_at:Math.floor(Date.now()/1000)+30*60,success_url:`${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${origin}/?checkout=cancel&slot=${row.id}`},{idempotencyKey:hold});}catch(error){await db(env).prepare("UPDATE slots SET status='released',hold=NULL,hold_until=NULL,customer=NULL,mode=NULL WHERE id=? AND hold=? AND status='holding'").bind(row.id,hold).run();throw error;}
+ else {let cs:Stripe.Checkout.Session;try{const origin=env.APP_URL||url.origin;const destination=env.STRIPE_CONNECTED_ACCOUNT_ID;cs=await stripe(env).checkout.sessions.create({mode:'payment',allowed_payment_method_types:['card'],line_items:[{quantity:1,price_data:{currency:'sgd',unit_amount:row.price,product_data:{name:`${row.service} at ${row.business}`,description:`${row.date} · ${row.time} SGT · ${row.duration} minutes · Hackathon test booking`}}}],client_reference_id:row.id,metadata:{ghostslot_demo:demo,slot_id:row.id,hold_id:hold},payment_intent_data:{metadata:{ghostslot_demo:demo,slot_id:row.id},...(destination?{transfer_data:{destination}}:{})},expires_at:Math.floor(Date.now()/1000)+30*60,success_url:`${origin}/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${origin}/dashboard?checkout=cancel&slot=${row.id}`},{idempotencyKey:hold});}catch(error){await db(env).prepare("UPDATE slots SET status='released',hold=NULL,hold_until=NULL,customer=NULL,mode=NULL WHERE id=? AND hold=? AND status='holding'").bind(row.id,hold).run();throw error;}
  await db(env).prepare('UPDATE slots SET checkout=?,connected=? WHERE id=? AND hold=?').bind(cs.id,env.STRIPE_CONNECTED_ACCOUNT_ID?1:0,row.id,hold).run();await log(env,demo,'Stripe Checkout created · slot reserved for 30 minutes',row.id);return json({url:cs.url});}}
  else if(path==='verify'){if(!row.checkout||row.checkout!==body.sessionId)return json({error:'Checkout does not belong to this booking.'},400);const cs=await stripe(env).checkout.sessions.retrieve(row.checkout);const paid=await fulfill(env,cs);return json({...await snapshot(env,demo),notice:paid?'Stripe payment verified. Your booking is confirmed.':'Payment is not confirmed yet. Please refresh shortly.'});}
  else if(path==='cancel-checkout'){if(row.status==='holding'&&row.checkout){const cs=await stripe(env).checkout.sessions.retrieve(row.checkout);if(cs.payment_status==='paid')await fulfill(env,cs);else{if(cs.status==='open')await stripe(env).checkout.sessions.expire(cs.id);const changed=await db(env).prepare("UPDATE slots SET status='released',hold=NULL,hold_until=NULL,checkout=NULL,customer=NULL,mode=NULL WHERE id=? AND status='holding' AND hold=? AND checkout=?").bind(row.id,row.hold,row.checkout).run();if(changed.meta.changes)await log(env,demo,'Checkout cancelled · slot available again',row.id);}}}

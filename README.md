@@ -1,6 +1,8 @@
 # GhostSlot
 
-**Refill the slot. Skip the chasing.**
+**Cancelled appointment. Recovered revenue.**
+
+Open the site and press **Try the demo**: a guided, resettable walkthrough takes one cancellation from matching to a sequential offer, a decline, a Stripe test payment, a refused double booking, and recovered revenue. You can switch between the business dashboard and each customer's phone. It runs on the real API with a fictional sample salon.
 
 GhostSlot lets a business create an empty workspace, add its own services, collect customer waitlist requests and enter cancelled appointments. It matches consented requests for the exact service, business/area, date, time window and budget, offers the opening to one eligible customer at a time, advances after decline or expiry, and stops when someone pays. The business marks the service complete to record recovered booking value.
 
@@ -8,7 +10,7 @@ This is a hackathon prototype with **Stripe test payments only**. Your entered b
 
 Businesses are the proposed paying customers: **S$20 per business per month, no GhostSlot booking commission**. Five subscribers would produce the first S$100 in monthly subscription revenue. Pricing, willingness to pay and retention are unvalidated; no paying customers or pilots are claimed, and subscription billing is not activated.
 
-[Set up your business](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/setup) · [Try sample recovery](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/?tour=1) · [Showcase](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/demo) · [Sample recovery video](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/GhostSlot-demo.mp4) · [GitHub](https://github.com/likalight1/ghostslot)
+[Guided demo](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/#try) · [Set up your business](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/setup) · [Dashboard](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/dashboard) · [Earlier recorded walkthrough](https://ghostslot-hack-the-halls.blessmygpa.chatgpt.site/GhostSlot-demo.mp4) · [GitHub](https://github.com/likalight1/ghostslot)
 
 ## Set up your own business and waitlist
 
@@ -24,6 +26,8 @@ Businesses are the proposed paying customers: **S$20 per business per month, no 
 The owner restore link, public signup link, private customer inbox link and individual offer link have different purposes. Only the public signup link is intended for broad sharing. Production identity verification, account recovery and merchant payout onboarding remain future work.
 
 ## Try the separate sample recovery
+
+The quickest path is the guided demo on `/`. It uses the same sample workspace and APIs, with a 60-second offer window and a Stripe Checkout that returns to the demo (`returnTo: 'guided'`, sample slots only). The full dashboard is at `/dashboard`.
 
 1. Open the recovery dashboard and start matching for the cancelled S$80 appointment. Inspect which demo requests qualify and why.
 2. Open the first offer in the preview inbox. Decline it, or let its **20-second demo window** expire. On the next state check, the server advances to the next eligible request. This accelerated window is for demonstration, not a recommended production response time.
@@ -41,7 +45,7 @@ The sample business and its supplied opt-in requests are fictional fixtures. The
 | Matching | Exact service, active consented request, business/area, date, time window and budget; late joiners can qualify |
 | Offer sequence | One active offer; decline/expiry moves to the next eligible request on server reads |
 | Scheduling | GitHub job about every five minutes using short-lived OIDC; hosted progression verified without browser reads. Runs may be delayed |
-| Customer inbox | Persisted private offers; optional verified WhatsApp pairing/receipts. Sender setup and live delivery pending; no SMS/email |
+| Customer inbox | Persisted private offers; optional verified WhatsApp pairing/receipts. Optional email alerts (Resend) with separate consent and one-click unsubscribe. Email and WhatsApp senders not configured on the demo, so no live delivery is shown; no SMS |
 | Checkout | Database-backed reservation, Stripe sandbox Checkout, verified amount/currency/metadata |
 | Payment confirmation | Signed webhooks and server-side return verification; payment stops further offers |
 | Recovery | Business completion records replacement value; refunds remain separate |
@@ -83,7 +87,7 @@ Get-ChildItem -LiteralPath drizzle -Filter *.sql | Sort-Object Name | ForEach-Ob
 npm run dev -- --port 5173
 ```
 
-Open http://localhost:5173/setup. Apply each migration once; for an existing database, apply only migrations not previously applied. Local data persists in ignored `.wrangler` state. Keep your owner restore link to return to an entered business. Sample reset is for the separate sample recovery.
+Open http://localhost:5173/ for the guided demo or http://localhost:5173/setup for onboarding. Browse on the same host as `APP_URL` (for example `127.0.0.1` versus `localhost`), otherwise the Stripe return lands on a different cookie origin. Apply each migration once; for an existing database, apply only migrations not previously applied. Local data persists in ignored `.wrangler` state. Keep your owner restore link to return to an entered business. Sample reset is for the separate sample recovery.
 
 ```sh
 node scripts/test-server.mjs
@@ -135,10 +139,10 @@ The secondary marketplace uses fictional inventory and a sample JSON feed. Impor
 
 ## Source map
 
-- `app/page.tsx`, `app/recovery.css` — main merchant dashboard.
+- `app/page.tsx`, `app/home.css`, `components/guided-demo.tsx`, `components/cost-calculator.tsx` — entrance page and guided demo (`/demo` renders the same page).
+- `app/dashboard/page.tsx`, `app/recovery.css` — main merchant dashboard.
 - `app/setup/page.tsx` — empty business setup and private owner restoration.
 - `app/waitlist/page.tsx`, `app/waitlist/status/page.tsx` — public signup and private customer inbox.
-- `app/demo/page.tsx` — showcase, sample video and entered-business instructions.
 - `app/claim/page.tsx` — public booking page.
 - `lib/server.ts`, `lib/model.ts`, `db/schema.ts`, `drizzle/` — server state, payments, models and migrations.
 - `components/deposit-rescue.tsx`, `app/rescue/page.tsx` — optional deposit flow and private tracker.
@@ -152,6 +156,18 @@ The secondary marketplace uses fictional inventory and a sample JSON feed. Impor
 
 Built for Hack the Halls: **Your First S$100**.
 
+## Email offer alerts
+
+Customers can opt in to an email when they get an offer, either on the signup form or later on their private page. The option appears only when `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL` are set (see `.env.example`); otherwise no address is collected. Only business-workspace requests with waitlist consent and separate email consent are emailed. Sample-workspace customers never are.
+
+- One email per offer, queued in `email_outbox` and sent with a Resend idempotency key, so retries cannot double-send. Rate limits and server errors retry up to three attempts; other errors fail and show on the customer's page and the owner's offer row.
+- Pending alerts are cancelled if the offer closes, the customer leaves the waitlist, or they unsubscribe. Every email has an unsubscribe link (`/api/email/unsubscribe`) and a `List-Unsubscribe` header.
+- `EMAIL_MAX_DAILY_MESSAGES` (default 100) caps sends per day.
+- `node scripts/test-email.mjs` runs the whole flow against the real migrations in in-memory SQLite with a fake Resend endpoint. No email is sent.
+- Deploying needs migration `drizzle/0009_kind_brother_voodoo.sql` applied to D1.
+
+"Sent" means Resend accepted the email, not that it reached the inbox. Delivery has not been verified on the demo because no Resend key is configured.
+
 ## WhatsApp and background status
 
 The offline `scripts/test-whatsapp.mjs` and `scripts/test-background.mjs` suites pass without sending external messages. They cover configuration gating, signed inbound pairing/status callbacks, STOP, deduplication, uncertain sends, background progression and GitHub OIDC checks. Hosted tick verification passed without browser reads. Live WhatsApp delivery remains pending.
@@ -161,3 +177,10 @@ Configure `REFILL_SCHEDULER_ENABLED=1` and the trusted `.github/workflows/refill
 Follow [WHATSAPP-SETUP.md](WHATSAPP-SETUP.md). Provider acceptance or sent status is not proof of delivery; require a verified delivered/read callback. Outside the 24-hour reply window an approved template is required. Customers can disable alerts or send STOP. The current video covers sample recovery only, not WhatsApp or onboarding.
 
 Hosted background verification: [successful authenticated run](https://github.com/likalight1/ghostslot/actions/runs/46236610383) on 29 November 2026 expired one offer with zero processing errors and no dashboard/customer reads during the check. The workflow is active on a roughly five-minute schedule; this test used its manual dispatch trigger.
+
+## Known limits as of 1 December 2026
+
+- **Scheduler timing:** the refill workflow is set to a five-minute cron, but observed GitHub Actions runs arrived hours apart. Treat unattended progression as best-effort; open dashboard and customer pages also advance offers. Do not promise prompt automatic notification.
+- **Stripe sandbox:** Checkout shows "unclaimed Stripe sandbox". It was previously reported to expire on 5 December 2026. Claim it, or move to your own test account, before relying on it. A Checkout session and test payment were verified through the guided demo on 1 December 2026.
+- **GhostSlot plan:** business dashboards include a S$20/month Stripe Billing subscription in test mode (`plan-start`, `plan-check`, `plan-cancel`; state stored under `plan:<workspace>` in `worker_state`, no migration). Activation is confirmed on return from Checkout; to also sync via webhooks, subscribe the endpoint to `customer.subscription.updated` and `customer.subscription.deleted`.
+- **No live money:** no live payments, payouts or live subscription billing. No paying businesses yet.
