@@ -320,12 +320,15 @@ async function refreshHold(env:Env,row:Slot){if(row.status!=='holding'||!row.hol
  if(row.mode==='stripe_test'&&row.checkout){const cs=await stripe(env).checkout.sessions.retrieve(row.checkout);if(cs.payment_status==='paid'){await fulfill(env,cs);return;}if(cs.status==='open')await stripe(env).checkout.sessions.expire(cs.id);}
  await db(env).prepare("UPDATE slots SET status='released',hold=NULL,hold_until=NULL,checkout=NULL,customer=NULL,mode=NULL WHERE id=? AND status='holding' AND hold=?").bind(row.id,row.hold).run();await log(env,row.demo,'Checkout expired · slot available again',row.id);
 }
-async function applyRefund(env:Env,row:Slot,refund:Stripe.Refund){
+// Returns true only when this call moved the booking out of refund_pending, so callers can log each outcome once.
+async function applyRefund(env:Env,row:Slot,refund:Stripe.Refund):Promise<boolean>{
  const status=refund.status==='succeeded'?'refunded':['failed','canceled'].includes(refund.status||'')?'paid':null;
- if(status)await db(env).prepare("UPDATE slots SET status=? WHERE id=? AND status='refund_pending' AND refund=?").bind(status,row.id,refund.id).run();
+ if(!status)return false;
+ const result=await db(env).prepare("UPDATE slots SET status=? WHERE id=? AND status='refund_pending' AND refund=?").bind(status,row.id,refund.id).run();
+ return Boolean(result.meta?.changes);
 }
 async function refreshRefund(env:Env,row:Slot){
- if(row.status==='refund_pending'&&row.mode==='stripe_test'&&row.refund)await applyRefund(env,row,await stripe(env).refunds.retrieve(row.refund));
+ if(row.status==='refund_pending'&&row.mode==='stripe_test'&&row.refund){const refund=await stripe(env).refunds.retrieve(row.refund);if(await applyRefund(env,row,refund))await log(env,row.demo,'Stripe refund status: '+refund.status,row.id,'refund:'+refund.id+':'+refund.status);}
 }
 async function snapshot(env:Env,demo:string){let rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;for(const row of rows){await refreshHold(env,row);await refreshRefund(env,row);await settleRescue(env,row);await advanceAuto(env,(await slotFor(env,demo,row.id))!);}rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;
  const requests=(await db(env).prepare('SELECT * FROM requests WHERE demo=? ORDER BY rowid').bind(demo).all<Want>()).results;
@@ -412,7 +415,7 @@ async function webhook(request:Request,env:Env){if(!ready(env)||!env.STRIPE_WEBH
  if(event.type==='account.updated'){const account=event.data.object as Stripe.Account;const demo=account.metadata?.ghostslot_demo||'';const state=demo?await connectFor(env,demo):null;if(state&&state.account===account.id){const next=await saveConnect(env,demo,account);if(!state.charges&&next.charges)await log(env,demo,'Stripe payouts ready · customer payments now go to your account',null,event.id);}}
  if(['customer.subscription.updated','customer.subscription.deleted'].includes(event.type)){const sub=event.data.object as Stripe.Subscription;const demo=sub.metadata?.ghostslot_plan||'';const plan=demo?await planFor(env,demo):null;if(plan&&plan.subscription===sub.id)await planFromSubscription(env,demo,sub.id,plan.session);}
  if(event.type==='checkout.session.expired'){const cs=event.data.object as Stripe.Checkout.Session;const meta=cs.metadata||{};const row=await slotFor(env,meta.ghostslot_demo||'',meta.slot_id||'');if(row&&row.checkout===cs.id&&row.status==='holding'){const changed=await db(env).prepare("UPDATE slots SET status='released',hold=NULL,hold_until=NULL,checkout=NULL,customer=NULL,mode=NULL WHERE id=? AND status='holding' AND hold=? AND checkout=?").bind(row.id,row.hold,cs.id).run();if(changed.meta.changes)await log(env,row.demo,'Stripe checkout expired · slot released',row.id,event.id);}}
- if(['refund.updated','refund.failed','refund.created'].includes(event.type)){const refund=event.data.object as Stripe.Refund;const row=await db(env).prepare('SELECT * FROM slots WHERE refund=?').bind(refund.id).first<Slot>();if(row){await applyRefund(env,row,refund);await log(env,row.demo,'Stripe refund status: '+refund.status,row.id,event.id);}const rescue=await db(env).prepare('SELECT * FROM deposit_rescues WHERE refund=?').bind(refund.id).first<RescueRow>();if(rescue)await applyRescueRefund(env,rescue,refund,event.id);}
+ if(['refund.updated','refund.failed','refund.created'].includes(event.type)){const refund=event.data.object as Stripe.Refund;const row=await db(env).prepare('SELECT * FROM slots WHERE refund=?').bind(refund.id).first<Slot>();if(row&&await applyRefund(env,row,refund))await log(env,row.demo,'Stripe refund status: '+refund.status,row.id,event.id);const rescue=await db(env).prepare('SELECT * FROM deposit_rescues WHERE refund=?').bind(refund.id).first<RescueRow>();if(rescue)await applyRescueRefund(env,rescue,refund,event.id);}
  return json({received:true});
 }
 async function ensureLink(env:Env,slot:string){await db(env).prepare('INSERT OR IGNORE INTO slot_links (token,slot,created) VALUES (?,?,?)').bind(id(),slot,Date.now()).run();}
