@@ -551,6 +551,13 @@ try {
   await api('auto-stop',{slotId:slot.id},platform);
   const afterStop=await publicCall('waitlist',tokenA,{...joinBody,name:'Jordan'});assert.equal((await publicCall('waitlist-status',afterStop.data.customerToken)).data.offers.length,0);
   assert.equal((await api('state',undefined,platform)).data.slots[0].automation.status,'stopped');
+  // One-step owner flow: saving a cancellation with offerNow starts sequential offers immediately.
+  const oneStep=await api('business-cancellation',{serviceId:serviceA,date,time:'17:00',offerNow:true,windowSeconds:600},platform);assert.equal(oneStep.status,200);
+  const oneSlot=oneStep.data.slots.find(x=>x.id===oneStep.data.newSlot);assert.equal(oneSlot.automation.windowSeconds,600);assert.match(oneStep.data.notice,/one person at a time/);
+  const badWindow=await api('business-cancellation',{serviceId:serviceA,date,time:'16:00',offerNow:true,windowSeconds:5},platform);assert.equal(badWindow.status,200);assert.match(badWindow.data.notice,/did not start/);
+  assert.equal(badWindow.data.slots.find(x=>x.id===badWindow.data.newSlot).automation,null);
+  await api('auto-stop',{slotId:oneSlot.id},platform);
+
 
   // Leaving the waitlist preserves a payment already in progress and its receipt.
   const nextCancellation=await api('business-cancellation',{serviceId:serviceA,date,time:'19:00'},platform);

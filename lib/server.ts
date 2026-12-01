@@ -80,6 +80,12 @@ async function ownerBusinessAction(request:Request,env:Env,demo:string,path:stri
  await db(env).prepare("INSERT OR IGNORE INTO slots (id,demo,business,service,category,area,date,time,duration,price,original,status,source,source_key,service_id,connected) SELECT ?,?,?,?,?,?,?,?,?,?,?,'cancelled','business',?,?,0 WHERE EXISTS (SELECT 1 FROM services WHERE id=? AND demo=? AND active=1)").bind(slot,demo,business.name,service.name,service.category,business.area,body.date,body.time,service.duration,service.price,service.price,key,service.id,service.id,demo).run();
  const created=await db(env).prepare("SELECT id FROM slots WHERE demo=? AND source='business' AND source_key=?").bind(demo,key).first<{id:string}>();
  if(!created)return json({error:'This service was archived before the cancellation could be created.'},409);
+ if(body.offerNow===true){
+  // One step for the owner: saving the cancellation starts sequential offers straight away.
+  const row=await db(env).prepare('SELECT * FROM slots WHERE id=? AND demo=?').bind(created.id,demo).first<Slot>();
+  if(row){const started=await startAuto(env,row,body.windowSeconds);if(started.ok){const result=await started.json() as Record<string,unknown>;return json({...result,newSlot:created.id,notice:'Cancellation saved. Offers are going to your matching waitlist, one person at a time.'});}
+   const problem=await started.json().catch(()=>({})) as {error?:string};return json({...await snapshot(env,demo),newSlot:created.id,notice:'Cancellation saved, but offers did not start: '+(problem.error||'please start them below.')});}
+ }
  return json({...await snapshot(env,demo),newSlot:created.id});
 }
 async function publicWaitlist(request:Request,env:Env){
@@ -174,7 +180,7 @@ async function advanceAutoState(env:Env,slot:Slot){
 }
 async function automationView(env:Env,slot:string):Promise<Automation|null>{const campaign=await campaignFor(env,slot);if(!campaign)return null;const offers=await offersFor(env,slot);return {status:campaign.status,windowSeconds:campaign.window_seconds,eligibleCount:offers.length,offers:await Promise.all(offers.map(async x=>({id:x.id,name:x.name,status:x.status,token:x.token,expiresAt:x.expires_at,reason:x.reason,notification:await notificationView(env,x.id),email:await emailView(env,x.id)})))};}
 async function startAuto(env:Env,slot:Slot,seconds:unknown){
- if(![20,60,300].includes(Number(seconds)))return json({error:'Choose a 20, 60 or 300 second demo offer window.'},400);
+ if(![20,60,300,600,900].includes(Number(seconds)))return json({error:'Choose an offer window of 20 or 60 seconds (demo), or 5, 10 or 15 minutes.'},400);
  if(await rescueFor(env,slot.id))return json({error:'Automatic refill and Deposit Rescue use separate demo appointments. Reset to switch.'},409);
  const existing=await campaignFor(env,slot.id);if(existing)return json({...await snapshot(env,slot.demo),notice:'This automatic refill already exists; no duplicate offers were created.'});
  if(!['partner','business'].includes(slot.source)||!['cancelled','released'].includes(slot.status)||new Date(slot.date+'T'+slot.time+':00+08:00').getTime()<=Date.now())return json({error:'Start with an available future cancellation from this business.'},409);

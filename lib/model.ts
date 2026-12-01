@@ -15,6 +15,19 @@ export const amount=(cents:number)=>'S$'+new Intl.NumberFormat('en-SG',{minimumF
 export const fee=(_cents:number)=>0;
 export const minutes=(t:string)=>{const [h,m]=t.split(':').map(Number);return h*60+m;};
 export function matches(slot:Slot,want:Want){if(want.active===0||want.active===false)return false;if(slot.source==='business'&&(!slot.service_id||slot.service_id!==want.service_id||!want.consent_at||slot.demo!==want.demo))return false;return slot.category===want.category&&slot.area===want.area&&slot.date===want.date&&slot.price<=want.budget&&minutes(slot.time)>=minutes(want.start)&&minutes(slot.time)+slot.duration<=minutes(want.end);}
+// Plain-language reason a waitlist request does not fit an opening, or null when it fits.
+export function whyNot(slot:Slot,want:Want):string|null{
+ if(want.active===0||want.active===false)return 'Left the waitlist';
+ if(slot.source==='business'&&(!slot.service_id||slot.service_id!==want.service_id))return 'Wants a different service';
+ if(slot.category!==want.category)return 'Wants a different service';
+ if(slot.source==='business'&&!want.consent_at)return 'No waitlist consent';
+ if(slot.date!==want.date)return 'Wants a different day';
+ if(slot.area!==want.area)return 'Wants a different area';
+ if(minutes(slot.time)<minutes(want.start)||minutes(slot.time)+slot.duration>minutes(want.end))return 'Only free '+want.start+'–'+want.end;
+ if(slot.price>want.budget)return 'Budget up to S$'+(want.budget/100).toFixed(0);
+ return matches(slot,want)?null:'Does not fit this opening';
+}
+export function countdown(seconds:number){const m=Math.floor(seconds/60),s=seconds%60;return m?m+':'+String(s).padStart(2,'0'):s+'s';}
 export function tomorrow(){return new Date(Date.now()+32*3600000).toISOString().slice(0,10);}
 export function dateLabel(date:string){return new Intl.DateTimeFormat('en-SG',{weekday:'short',day:'numeric',month:'short',timeZone:'Asia/Singapore'}).format(new Date(date+'T12:00:00+08:00'));}
 export const sampleSlots=[
