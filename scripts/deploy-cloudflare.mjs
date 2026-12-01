@@ -2,7 +2,7 @@
 //
 //   node scripts/deploy-cloudflare.mjs --database-id <D1 database id>
 //
-// Optional: --database-name (default ghostslot-db), --name (Worker name, default ghostslot), --dry-run, --pages [--project getghostslot],
+// Optional: --database-name (default ghostslot-db), --name (Worker name, default ghostslot), --dry-run, --pages [--project getghostslot] [--skip-cron],
 //           --skip-build, --skip-migrations.
 // Prerequisite: `npx wrangler login` once, and `npx wrangler d1 create ghostslot-db`.
 // Secrets are never read or written by this script; set them with `npx wrangler secret put`.
@@ -58,6 +58,11 @@ if(flag('pages')){
  run(process.execPath,[wranglerArgs[1],'pages','project','create',project,'--production-branch','main'],{cwd:out,allowFailure:true});
  run(process.execPath,[wranglerArgs[1],'pages','deploy','--project-name',project,'--branch','main','--commit-dirty=true','--no-bundle'],{cwd:out});
  console.log(`\nDeployed to Pages: https://${project}.pages.dev (set APP_URL with: npx wrangler pages secret put APP_URL --project-name ${project}).`);
+ // Background timer: Pages has no cron triggers, so a tiny Worker pings /api/internal/tick every minute.
+ if(!flag('skip-cron')){
+  run(process.execPath,[wranglerArgs[1],'deploy','--config','wrangler.json','--var',`GHOSTSLOT_URL:https://${project}.pages.dev`],{cwd:path.join(root,'cron-worker')});
+  console.log('Background timer deployed: Worker ghostslot-cron runs every minute.');
+ }
  process.exit(0);
 }
 wrangler('deploy','--config',relativeConfig);

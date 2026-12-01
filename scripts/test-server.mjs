@@ -569,6 +569,21 @@ try {
   await api('auto-stop',{slotId:oneSlot.id},platform);
 
 
+  // Flexible dates: a request for a range of days matches an opening on any day inside it, and only those days.
+  {const later=new Date(Date.parse(date+'T12:00:00Z')+3*86400000).toISOString().slice(0,10),beyond=new Date(Date.parse(date+'T12:00:00Z')+5*86400000).toISOString().slice(0,10),tooFar=new Date(Date.parse(date+'T12:00:00Z')+14*86400000).toISOString().slice(0,10);
+   assert.equal((await publicCall('waitlist',tokenA,{...joinBody,name:'Range',dateTo:tooFar})).status,400,'range capped at 14 days');
+   assert.equal((await publicCall('waitlist',tokenA,{...joinBody,name:'Range',dateTo:'2000-01-01'})).status,400,'range cannot end before it starts');
+   const ranged=await publicCall('waitlist',tokenA,{...joinBody,name:'Range',dateTo:new Date(Date.parse(date+'T12:00:00Z')+4*86400000).toISOString().slice(0,10)});assert.equal(ranged.status,200);
+   const rangeStatus=await publicCall('waitlist-status',ranged.data.customerToken);assert.ok(rangeStatus.data.request.dateTo);
+   const inRange=await api('business-cancellation',{serviceId:serviceA,date:later,time:'18:00'},platform);const inSlot=(await api('auto-start',{slotId:inRange.data.newSlot,windowSeconds:20},platform)).data.slots.find(x=>x.id===inRange.data.newSlot);
+   assert.ok(inSlot.automation.offers.some(x=>x.name==='Range'),'range request offered a slot inside its days');assert.ok(!inSlot.automation.offers.some(x=>x.name==='Taylor'),'single-day request not offered another day');await api('auto-stop',{slotId:inSlot.id},platform);
+   const outRange=await api('business-cancellation',{serviceId:serviceA,date:beyond,time:'18:00'},platform);const outSlot=(await api('auto-start',{slotId:outRange.data.newSlot,windowSeconds:20},platform)).data.slots.find(x=>x.id===outRange.data.newSlot);
+   assert.ok(!(outSlot.automation?.offers||[]).some(x=>x.name==='Range'),'range request not offered outside its days');if(outSlot.automation)await api('auto-stop',{slotId:outSlot.id},platform);
+   await publicCall('waitlist-status',ranged.data.customerToken,{action:'leave'});}
+  // Background tick for the cron Worker: public, throttled, runs the same bounded refill.
+  {sqlite.prepare("DELETE FROM worker_state WHERE key='refill_last_run'").run();const first=await api('internal/tick',{},platform);assert.equal(first.status,200);assert.equal(first.data.skipped,undefined);
+   assert.equal((await api('internal/tick',{},platform)).data.skipped,true,'second tick within 45s is skipped');assert.equal((await api('internal/tick',undefined,platform)).status,405);
+   assert.equal((await api('state',undefined,platform)).data.business.scheduler.enabled,true,'recent tick shows the background timer as on');}
   // Stripe Connect: the business onboards its own Express account; its customers' payments are destination charges to it.
   assert.equal((await api('state',undefined,platform)).data.business.connect.status,'none');
   const connectStart=await api('connect-start',{},platform);assert.equal(connectStart.status,200);assert.equal(connectStart.data.url,'https://connect.stripe.com/setup/fixture');

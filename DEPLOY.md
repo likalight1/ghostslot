@@ -25,13 +25,13 @@ Live site: **https://getghostslot.pages.dev** (Cloudflare Pages project `getghos
 node scripts/deploy-cloudflare.mjs --database-id 7448954f-fdf2-4969-9b6b-4e2d3121d257 --pages
 ```
 
-This builds the app, applies every migration in `drizzle/` to the remote database (only the ones not yet applied), and deploys to `https://getghostslot.pages.dev`. Without `--pages` it deploys a Worker to `<name>.<your-subdomain>.workers.dev` instead. A "project already exists" message during a Pages deploy is expected.
+This builds the app, applies every migration in `drizzle/` to the remote database (only the ones not yet applied), deploys to `https://getghostslot.pages.dev`, and deploys the background timer Worker `ghostslot-cron` (skip it with `--skip-cron`). Without `--pages` it deploys a Worker to `<name>.<your-subdomain>.workers.dev` instead. A "project already exists" message during a Pages deploy is expected.
 
 Check without uploading anything: add `--dry-run`.
 
 ## 3. Secrets (once, after the first deploy)
 
-Use Stripe **test** keys from https://dashboard.stripe.com/test/apikeys. Each command prompts for the value, so nothing is saved in your shell history.
+The Stripe account is **GhostSlot** (its sandbox is "GhostSlot sandbox"). Use its **test** secret key from Developers → API keys. Each command prompts for the value, so nothing is saved in your shell history.
 
 ```powershell
 npx wrangler pages secret put APP_URL --project-name getghostslot
@@ -52,7 +52,6 @@ Optional:
 
 | Secret | Turns on |
 |---|---|
-| `REFILL_SCHEDULER_ENABLED` = `1` | Background offers with no page open (also do step 5) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Email offer alerts (`EMAIL_FROM` must use a domain verified in Resend) |
 | `WHATSAPP_*` | WhatsApp alerts (see `WHATSAPP-SETUP.md`) |
 
@@ -60,26 +59,28 @@ On Pages, secrets apply to the next deployment: rerun step 2 after adding them.
 
 ## 4. Stripe webhook
 
-In Stripe (test mode) → Developers → Webhooks → Add endpoint:
+Already created in the GhostSlot sandbox as `ghostslot-live-site` (Workbench → Webhooks). To recreate it: Add destination, Events from: Your account,
 
 - URL: `https://getghostslot.pages.dev/api/webhook`
 - Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `customer.subscription.updated`, `customer.subscription.deleted`, `refund.created`, `refund.updated`, `refund.failed`
 
-Copy the signing secret (`whsec_…`) into `STRIPE_WEBHOOK_SECRET` (step 3).
+Open the destination, reveal the signing secret (`whsec_…`) and paste it into `STRIPE_WEBHOOK_SECRET` (step 3).
 
 ### Stripe Connect (businesses get paid directly)
 
 Each business clicks **Set up payouts** on its dashboard. That creates its own Stripe connected account (Express Dashboard, Stripe-hosted onboarding) and sends the owner to Stripe to finish. Once Stripe enables charges, customer payments for that business are destination charges to its account. GhostSlot takes no application fee; refunds reverse the transfer.
 
-1. In Stripe (test mode), open https://dashboard.stripe.com/test/connect and finish the platform setup (choose "Platform", Express Dashboard for connected accounts).
-2. Optional, so the status updates without the owner clicking "Check status": in Workbench → Webhooks, add a second endpoint with **Events from: Connected accounts**, the same URL `https://getghostslot.pages.dev/api/webhook`, event `account.updated`. It has its own signing secret: save it with `npx wrangler pages secret put STRIPE_CONNECT_WEBHOOK_SECRET --project-name getghostslot`. Without it, the dashboard still re-checks the status when the owner returns from Stripe.
+1. Connect is on in the GhostSlot sandbox, with the business model "You collect payments and pay recipients" (destination charges).
+2. The second webhook, `ghostslot-connected-accounts` (Events from: Connected accounts, event `account.updated`, same URL), is also created. It has its own signing secret: save it with `npx wrangler pages secret put STRIPE_CONNECT_WEBHOOK_SECRET --project-name getghostslot`. Without it, the dashboard still re-checks the status when the owner returns from Stripe.
 3. Test onboarding data: SMS code `000-000`, ID number `000000000`, date of birth `1901-01-01`, and Stripe's test bank details.
 
 `STRIPE_CONNECTED_ACCOUNT_ID` is now only a fallback for businesses that have not set up payouts. Leave it unset.
 
-## 5. Background job (optional)
+## 5. Background timer
 
-The GitHub Action in `.github/workflows/refill.yml` calls your site every few minutes. In GitHub → the repo → Settings → Secrets and variables → Actions → **Variables**, add `GHOSTSLOT_URL` = `https://getghostslot.pages.dev` (optional: it is already the default). It only runs from `likalight1/ghostslot` (the server checks the repository id).
+Cloudflare Pages cannot run scheduled jobs, so the deploy also ships a tiny Worker, `ghostslot-cron` (`cron-worker/`), that POSTs to `/api/internal/tick` every minute. The tick is public but throttled to one run per 45 seconds and only does what any open GhostSlot page already does: expire offers whose time ran out, offer the slot to the next person, and send alerts customers opted into. No secret is needed.
+
+The older GitHub Action in `.github/workflows/refill.yml` still works as a backup (it needs `REFILL_SCHEDULER_ENABLED=1` on the site); the shared lock means the two never run at once. It calls your site every few minutes. In GitHub → the repo → Settings → Secrets and variables → Actions → **Variables**, add `GHOSTSLOT_URL` = `https://getghostslot.pages.dev` (optional: it is already the default). It only runs from `likalight1/ghostslot` (the server checks the repository id).
 
 ## 6. Check it
 

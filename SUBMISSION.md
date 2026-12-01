@@ -33,13 +33,16 @@ Open the demo and press **Try the demo**: a guided, resettable walkthrough runs 
 | Business onboarding: `/setup` → services → waitlist link → cancellation → dashboard (`/dashboard`) | Working. Covered by offline tests. |
 | Email offer alerts (Resend) | Built and tested offline (`scripts/test-email.mjs`): opt-in, one email per offer, unsubscribe, retries, daily cap. No Resend key on the demo yet, so the option is hidden and no email has been sent. |
 | WhatsApp alerts | Built and tested offline. No sender connected; no live delivery shown. |
-| Offers advancing with no page open | A GitHub Actions job runs on a five-minute cron, but observed runs arrived hours apart. Do not promise prompt background notification. Open pages also advance offers. |
+| Offers advancing with no page open | Working. A Cloudflare cron Worker (`ghostslot-cron`) runs every minute and calls the site's throttled tick; verified on 1 Dec 2026 from the live database's last-run time. Open pages also advance offers. The older GitHub Actions job is now only a backup. |
 | GhostSlot's own S$20/month plan | Working in Stripe test mode (Stripe Billing subscription via Checkout). Verified 1 Dec 2026: subscribe, confirm on return, cancel. |
 | Stripe Connect: each business gets paid directly | Built and tested offline (`scripts/test-server.mjs`): per-business Express account, Stripe-hosted onboarding link, status check and `account.updated` webhook, destination charges with no platform fee, transfer reversal on refund. Not yet run end-to-end against a real Stripe sandbox. |
+| Flexible waitlist days | Working. Customers pick one day or "any day in a range" (up to 14 days); matching and the "why not offered" list use the range. Covered by `scripts/test-server.mjs`. |
+| Monthly owner report | Working. Dashboard card for the current month: completed (recovered) revenue kept separate from paid-not-yet-done bookings and open cancellations, compared with the S$20 plan, with a "Copy report" button. |
+| Add to calendar | Working. After booking, the customer can download an `.ics` calendar file (Singapore time). This is not calendar sync: the business calendar is not read or changed. |
 | Live payments, payouts, live subscription billing | Not switched on. |
 | Paying businesses | None yet. |
 
-The Stripe sandbox shows "unclaimed sandbox" on Checkout. It was previously reported to expire on 5 December 2026. **Claim it in Stripe before judging**, or Checkout stops working. The simulated payment path keeps the demo working either way and is labelled as simulated.
+Payments now run in a dedicated Stripe account, **GhostSlot** (sandbox "GhostSlot sandbox"), created 1 Dec 2026 under the team's own Stripe login, so it does not expire like an unclaimed sandbox. The simulated payment path keeps the demo working either way and is labelled as simulated.
 
 ## Two-minute pitch (live presentation)
 

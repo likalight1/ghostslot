@@ -15,7 +15,7 @@ function singaporeToday(){
 
 export default function WaitlistPage(){
  const [token,setToken]=useState(''),[data,setData]=useState<WaitlistData|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const [serviceId,setServiceId]=useState(''),[name,setName]=useState(''),[date,setDate]=useState(''),[start,setStart]=useState('09:00'),[end,setEnd]=useState('18:00'),[budget,setBudget]=useState(''),[consent,setConsent]=useState(false),[whatsappConsent,setWhatsappConsent]=useState(false),[emailConsent,setEmailConsent]=useState(false),[email,setEmail]=useState(''),[today,setToday]=useState('');
+ const [serviceId,setServiceId]=useState(''),[name,setName]=useState(''),[date,setDate]=useState(''),[flexible,setFlexible]=useState(false),[dateTo,setDateTo]=useState(''),[start,setStart]=useState('09:00'),[end,setEnd]=useState('18:00'),[budget,setBudget]=useState(''),[consent,setConsent]=useState(false),[whatsappConsent,setWhatsappConsent]=useState(false),[emailConsent,setEmailConsent]=useState(false),[email,setEmail]=useState(''),[today,setToday]=useState('');
  const service=data?.services.find(s=>s.id===serviceId);
 
  useEffect(()=>{
@@ -38,6 +38,7 @@ export default function WaitlistPage(){
   if(!service){setError('Choose the service you want to join the waitlist for.');return;}
   if(!name.trim()){setError('Enter a name or alias so the business can recognize your request.');return;}
   if(!date||date<singaporeToday()){setError('Choose today or a future date.');return;}
+  if(flexible&&(!dateTo||dateTo<date)){setError('Choose a last day on or after your first day.');return;}
   if(!start||!end||start>=end){setError('Your available-until time must be later than your available-from time.');return;}
   const minutes=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3,5));
   if(minutes(end)-minutes(start)<service.duration){setError(`Allow at least ${service.duration} minutes for this service.`);return;}
@@ -47,7 +48,7 @@ export default function WaitlistPage(){
   if(wantsEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())){setError('Enter a valid email address for offer alerts, or untick email alerts.');return;}
   setBusy(true);
   try{
-   const response=await fetch('/api/waitlist?token='+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({serviceId,name:name.trim(),date,start,end,budget:cents,consent:true,...(data?.whatsapp?.ready&&whatsappConsent?{whatsappConsent:true}:{}),...(wantsEmail?{emailConsent:true,email:email.trim()}:{})})});
+   const response=await fetch('/api/waitlist?token='+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({serviceId,name:name.trim(),date,...(flexible&&dateTo&&dateTo!==date?{dateTo}:{}),start,end,budget:cents,consent:true,...(data?.whatsapp?.ready&&whatsappConsent?{whatsappConsent:true}:{}),...(wantsEmail?{emailConsent:true,email:email.trim()}:{})})});
    const result=await response.json() as {customerToken?:string;error?:string;warning?:string};
    if(!response.ok)throw new Error(result.error||'Your request could not be saved. Please try again.');
    if(typeof result.customerToken!=='string'||!result.customerToken)throw new Error('Your private page could not be opened. Please contact the business before submitting again.');
@@ -65,7 +66,9 @@ export default function WaitlistPage(){
      <label htmlFor="wl-service">Which service?<select aria-label="Which service?" id="wl-service" value={serviceId} required disabled={busy} onChange={e=>{const next=data.services.find(s=>s.id===e.target.value);setServiceId(e.target.value);setBudget(next?(next.price/100).toFixed(2):'');}}><option value="">Choose a service</option>{data.services.map(s=><option key={s.id} value={s.id}>{s.name} · {s.duration} min · {amount(s.price)}</option>)}</select></label>
      {service&&<div className="wl-service-note"><Clock size={17} aria-hidden="true"/><p>{service.duration} minutes · listed price {amount(service.price)}. You’ll review the exact offer before paying.</p></div>}
      <label htmlFor="wl-name">Your name or alias<input id="wl-name" value={name} onChange={e=>setName(e.target.value)} maxLength={40} required disabled={busy} autoComplete="off" placeholder="e.g. Jamie"/></label>
-     <label htmlFor="wl-date">Preferred date<input id="wl-date" type="date" min={today||undefined} value={date} onChange={e=>setDate(e.target.value)} required disabled={busy}/></label>
+     <div className="wl-days" role="radiogroup" aria-label="Which days work"><button type="button" role="radio" aria-checked={!flexible} className={!flexible?'on':''} onClick={()=>setFlexible(false)} disabled={busy}>One day</button><button type="button" role="radio" aria-checked={flexible} className={flexible?'on':''} onClick={()=>{setFlexible(true);if(date&&!dateTo){const d=new Date(date+'T12:00:00+08:00');d.setDate(d.getDate()+6);setDateTo(d.toISOString().slice(0,10));}}} disabled={busy}>Any day in a range</button></div>
+     <div className={flexible?'wl-time-grid':undefined}><label htmlFor="wl-date">{flexible?'First day':'Preferred date'}<input id="wl-date" type="date" min={today||undefined} value={date} onChange={e=>setDate(e.target.value)} required disabled={busy}/></label>{flexible&&<label htmlFor="wl-date-to">Last day<input id="wl-date-to" type="date" min={date||today||undefined} max={date?new Date(new Date(date+'T12:00:00+08:00').getTime()+13*86400000).toISOString().slice(0,10):undefined} value={dateTo} onChange={e=>setDateTo(e.target.value)} required disabled={busy}/></label>}</div>
+     {flexible&&<p className="wl-help">Up to 14 days. More days means more chances of an opening.</p>}
      <div className="wl-time-grid"><label htmlFor="wl-start">Available from<input id="wl-start" type="time" value={start} onChange={e=>setStart(e.target.value)} required disabled={busy}/></label><label htmlFor="wl-end">Available until<input id="wl-end" type="time" value={end} onChange={e=>setEnd(e.target.value)} required disabled={busy}/></label></div>
      <p className="wl-help">All times are Singapore time (SGT). The full service must fit within your window.</p>
      <label htmlFor="wl-budget">Maximum budget (SGD)<div className="wl-money"><span aria-hidden="true">S$</span><input id="wl-budget" type="number" inputMode="decimal" min="10" step="0.01" max="500" value={budget} onChange={e=>setBudget(e.target.value)} required disabled={busy} placeholder="80.00" aria-describedby="wl-budget-help"/></div></label>

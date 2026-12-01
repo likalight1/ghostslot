@@ -41,7 +41,7 @@ The sample business and its supplied opt-in requests are fictional fixtures. The
 | Part | Current scope |
 |---|---|
 | Business setup | Entered name/area, private owner restore link and initially empty workspace |
-| Services and openings | Entered services and cancellation records; no external calendar import |
+| Services and openings | Entered services and cancellation records; no external calendar import (customers can download an `.ics` file for their booking) |
 | Matching | Exact service, active consented request, business/area, date, time window and budget; late joiners can qualify |
 | Offer sequence | One active offer; decline/expiry moves to the next eligible request on server reads |
 | Scheduling | GitHub job about every five minutes using short-lived OIDC; hosted progression verified without browser reads. Runs may be delayed |
@@ -172,7 +172,7 @@ Customers can opt in to an email when they get an offer, either on the signup fo
 
 The offline `scripts/test-whatsapp.mjs` and `scripts/test-background.mjs` suites pass without sending external messages. They cover configuration gating, signed inbound pairing/status callbacks, STOP, deduplication, uncertain sends, background progression and GitHub OIDC checks. Hosted tick verification passed without browser reads. Live WhatsApp delivery remains pending.
 
-Configure `REFILL_SCHEDULER_ENABLED=1` and the trusted `.github/workflows/refill.yml` job. OIDC uses short-lived identity tokens, not a shared cron secret. Check **Delivery & background** for the last successful authenticated tick.
+The main background timer is the Cloudflare cron Worker in `cron-worker/` (deployed with the site, every minute, calls the public throttled `/api/internal/tick`). As a backup, configure `REFILL_SCHEDULER_ENABLED=1` and the trusted `.github/workflows/refill.yml` job. OIDC uses short-lived identity tokens, not a shared cron secret. Check **Delivery & background** for the last successful authenticated tick.
 
 Follow [WHATSAPP-SETUP.md](WHATSAPP-SETUP.md). Provider acceptance or sent status is not proof of delivery; require a verified delivered/read callback. Outside the 24-hour reply window an approved template is required. Customers can disable alerts or send STOP. The current video covers sample recovery only, not WhatsApp or onboarding.
 
@@ -180,7 +180,7 @@ Hosted background verification: [successful authenticated run](https://github.co
 
 ## Known limits as of 1 December 2026
 
-- **Scheduler timing:** the refill workflow is set to a five-minute cron, but observed GitHub Actions runs arrived hours apart. Treat unattended progression as best-effort; open dashboard and customer pages also advance offers. Do not promise prompt automatic notification.
+- **Scheduler timing:** the Cloudflare cron Worker runs every minute, so an expired offer moves on within about a minute. The backup GitHub workflow is set to a five-minute cron, but its observed runs arrived hours apart. Treat unattended progression as best-effort; open dashboard and customer pages also advance offers. Do not promise prompt automatic notification.
 - **Stripe sandbox:** Checkout shows "unclaimed Stripe sandbox". It was previously reported to expire on 5 December 2026. Claim it, or move to your own test account, before relying on it. A Checkout session and test payment were verified through the guided demo on 1 December 2026.
 - **GhostSlot plan:** business dashboards include a S$20/month Stripe Billing subscription in test mode (`plan-start`, `plan-check`, `plan-cancel`; state stored under `plan:<workspace>` in `worker_state`, no migration). Activation is confirmed on return from Checkout; to also sync via webhooks, subscribe the endpoint to `customer.subscription.updated` and `customer.subscription.deleted`.
 - **No live money:** no live payments, payouts or live subscription billing. No paying businesses yet.

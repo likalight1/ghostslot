@@ -101,9 +101,12 @@ async function publicWaitlist(request:Request,env:Env){
  const service=await db(env).prepare('SELECT * FROM services WHERE id=? AND demo=? AND active=1').bind(String(body.serviceId||''),business.demo).first<ServiceRow>();
  if(!service)return json({error:'Choose an active service from this business.'},404);
  const start=calendarTime(body.date,body.start),end=calendarTime(body.date,body.end);
+ // Optional flexible range: any day from date up to dateTo (at most 14 days in total).
+ const dateTo=body.dateTo===undefined||body.dateTo===null||body.dateTo===''||body.dateTo===body.date?null:body.dateTo;
+ if(dateTo!==null&&(calendarTime(dateTo,'12:00')===null||calendarTime(body.date,'12:00')===null||String(dateTo)<String(body.date)||calendarTime(dateTo,'12:00')!-calendarTime(body.date,'12:00')!>13*86400000))return json({error:'Choose an end date on or after your first date, at most 14 days in total.'},400);
  if(!boundedText(body.name,40)||body.consent!==true||!futureWithinYear(end)||start===null||start>=end!||end!-start<service.duration*60000||!Number.isInteger(body.budget)||body.budget<1000||body.budget>50000)return json({error:'Enter your name, a valid future date/window that fits the full service, a S$10–S$500 budget, and explicit waitlist consent.'},400);
  const customerToken=id(),requestId=id();
- const created=await db(env).prepare('INSERT INTO requests (id,demo,name,category,area,date,start,end,budget,service_id,consent_at,active,customer_token) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,? WHERE EXISTS (SELECT 1 FROM services WHERE id=? AND demo=? AND active=1)').bind(requestId,business.demo,body.name.trim(),service.category,business.area,body.date,body.start,body.end,body.budget,service.id,Date.now(),customerToken,service.id,business.demo).run();
+ const created=await db(env).prepare('INSERT INTO requests (id,demo,name,category,area,date,start,end,budget,service_id,consent_at,active,customer_token,date_to) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,? WHERE EXISTS (SELECT 1 FROM services WHERE id=? AND demo=? AND active=1)').bind(requestId,business.demo,body.name.trim(),service.category,business.area,body.date,body.start,body.end,body.budget,service.id,Date.now(),customerToken,dateTo,service.id,business.demo).run();
  if(!created.meta.changes)return json({error:'This service was archived before your request could be saved.'},409);
  if(body.whatsappConsent===true)await whatsappPreference(env,requestId,true);
  if(body.emailConsent===true&&emailConfig(env).ready){if(!validEmail(body.email))return json({customerToken,warning:'Your request is saved, but that email address looks invalid. Add it again from your private page.'});await emailPreference(env,requestId,body.email);}
@@ -129,7 +132,7 @@ async function publicWaitlistStatus(request:Request,env:Env){
  for(const row of slots){await refreshHold(env,row);await advanceAuto(env,(await slotFor(env,row.demo,row.id))!);}
  want=(await db(env).prepare('SELECT * FROM requests WHERE id=?').bind(want.id).first<Want>())!;
  const offers=(await db(env).prepare('SELECT auto_offers.id,auto_offers.token,auto_offers.status,auto_offers.expires_at,slots.service,slots.date,slots.time,slots.price,auto_campaigns.status AS campaign_status,CASE WHEN auto_offers.hold IS NOT NULL AND auto_offers.hold=slots.hold THEN slots.status ELSE NULL END AS booking_status FROM auto_offers JOIN slots ON slots.id=auto_offers.slot JOIN auto_campaigns ON auto_campaigns.slot=slots.id WHERE auto_offers.request=? AND slots.demo=? ORDER BY slots.date,slots.time').bind(want.id,want.demo).all<{id:string;token:string;status:string;expires_at:number|null;service:string;date:string;time:string;price:number;campaign_status:string;booking_status:string|null}>()).results;
- return json({business:businessView(business),whatsapp:await whatsappStatus(env,want.id,token),email:await emailStatus(env,want.id),request:{name:want.name,date:want.date,start:want.start,end:want.end,budget:want.budget,active:Boolean(want.active),fulfilled:offers.some(x=>x.status==='claimed'&&['paid','completed'].includes(x.booking_status||'')),service:{name:service.name,category:service.category,duration:service.duration,price:service.price}},offers:await Promise.all(offers.map(async x=>({notification:await notificationView(env,x.id),email:await emailView(env,x.id),token:x.token,status:x.status,expiresAt:x.expires_at,service:x.service,date:x.date,time:x.time,price:x.price,campaignStatus:x.campaign_status,...(x.booking_status?{bookingStatus:x.booking_status}:{})})))});
+ return json({business:businessView(business),whatsapp:await whatsappStatus(env,want.id,token),email:await emailStatus(env,want.id),request:{name:want.name,date:want.date,dateTo:want.date_to||null,start:want.start,end:want.end,budget:want.budget,active:Boolean(want.active),fulfilled:offers.some(x=>x.status==='claimed'&&['paid','completed'].includes(x.booking_status||'')),service:{name:service.name,category:service.category,duration:service.duration,price:service.price}},offers:await Promise.all(offers.map(async x=>({notification:await notificationView(env,x.id),email:await emailView(env,x.id),token:x.token,status:x.status,expiresAt:x.expires_at,service:x.service,date:x.date,time:x.time,price:x.price,campaignStatus:x.campaign_status,...(x.booking_status?{bookingStatus:x.booking_status}:{})})))});
 }
 type CampaignRow={slot:string;status:Automation['status'];window_seconds:number;paused_at:number|null;created:number};
 type OfferRow={id:string;slot:string;request:string;name:string;position:number;status:AutoOffer['status'];token:string;expires_at:number|null;reason:string|null;hold:string|null};
@@ -479,8 +482,8 @@ async function publicClaim(request:Request,env:Env){
 
 async function schedulerStatus(env:Env){
  const last=await db(env).prepare("SELECT value,at FROM worker_state WHERE key='refill_last_run'").first<{value:string;at:number}>();
- const enabled=env.REFILL_SCHEDULER_ENABLED==='1';
- return {enabled,healthy:Boolean(enabled&&last&&last.value==='ok'&&Date.now()-last.at<15*60000),lastRun:last?.at||null,intervalMinutes:5};
+ const recent=Boolean(last&&Date.now()-last.at<15*60000),enabled=env.REFILL_SCHEDULER_ENABLED==='1'||recent;
+ return {enabled,healthy:Boolean(enabled&&last&&last.value==='ok'&&recent),lastRun:last?.at||null,intervalMinutes:recent&&env.REFILL_SCHEDULER_ENABLED!=='1'?1:5};
 }
 // Called only after authenticating an unattended job, or directly by offline tests.
 // Bounded batches and a durable lease protect repeated/concurrent scheduler runs.
@@ -504,6 +507,15 @@ export async function runBackgroundRefill(env:Env){
   return {processed,errors,expiredOffers,...delivery};
  }finally{await database.prepare("UPDATE worker_state SET at=0 WHERE key='refill_lock' AND value=?").bind(lock).run();}
 }
+// Public, throttled tick for the Cloudflare cron Worker (cron-worker/). It only advances due offers and sends
+// already-consented alerts, the same work any open GhostSlot page triggers, so it needs no secret.
+async function tickEndpoint(request:Request,env:Env){
+ if(request.method!=='POST')return json({error:'POST required'},405);
+ const last=await db(env).prepare("SELECT at FROM worker_state WHERE key='refill_last_run'").first<{at:number}>();
+ if(last&&Date.now()-last.at<45000)return json({skipped:true});
+ const result=await runBackgroundRefill(env);
+ return json({processed:result.processed,errors:result.errors});
+}
 async function backgroundEndpoint(request:Request,env:Env){
  if(request.method!=='POST')return json({error:'POST required'},405);
  const identity=await schedulerIdentity(request,env);if(!identity)return json({error:'Valid scheduler identity required'},401);
@@ -513,6 +525,7 @@ async function backgroundEndpoint(request:Request,env:Env){
 }
 export async function handle(request:Request,env:Env){try{const url=new URL(request.url),path=url.pathname.replace('/api/','');
  if(path==='internal/refill')return await backgroundEndpoint(request,env);
+ if(path==='internal/tick')return await tickEndpoint(request,env);
  if(path==='whatsapp/meta')return await whatsappWebhook(request,env,'meta');
  if(path==='whatsapp/twilio')return await whatsappWebhook(request,env,'twilio');
  if(path==='email/unsubscribe'&&request.method==='GET')return await emailUnsubscribe(request,env);

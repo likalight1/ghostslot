@@ -38,7 +38,7 @@ export const slots = sqliteTable('slots', {
 export const requests = sqliteTable('requests', {
  id: text('id').primaryKey(), demo: text('demo').notNull(), name: text('name').notNull(), category: text('category').notNull(),
  area: text('area').notNull(), date: text('date').notNull(), start: text('start').notNull(), end: text('end').notNull(), budget: integer('budget').notNull(),
- serviceId:text('service_id'),consentAt:integer('consent_at'),active:integer('active').notNull().default(1),customerToken:text('customer_token').unique(),
+ serviceId:text('service_id'),consentAt:integer('consent_at'),active:integer('active').notNull().default(1),customerToken:text('customer_token').unique(),dateTo:text('date_to'),
 });
 export const events = sqliteTable('events', {
  id: text('id').primaryKey(), demo: text('demo').notNull(), slot: text('slot'), label: text('label').notNull(), at: integer('at').notNull(),

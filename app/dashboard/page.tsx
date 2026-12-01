@@ -10,6 +10,7 @@ import BusinessWorkspace,{type BusinessProfile,type Service} from '../../compone
 import LiveSearch from '../../components/live-search';
 import PlanCard,{type Plan} from '../../components/plan-card';
 import ConnectCard,{type ConnectState} from '../../components/connect-card';
+import MonthReport from '../../components/month-report';
 import SearchExperience from '../../components/search-experience';
 import {photos,type SearchFilters} from '../../lib/search';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
@@ -57,6 +58,7 @@ export default function Home(){
  {view==='business'&&<><header className="owner-head"><div><span className="owner-kicker">{data.business?'Your workspace':'Sample salon · fictional data'}</span><h1>{data.business?data.business.name:'Sample dashboard'}</h1><p>{data.business?`${data.business.area} · cancellations, offers and recovered revenue`:'The guided demo on the home page runs on this same sample workspace.'}</p></div><div className="owner-actions">{data.business?<button className="button primary" onClick={addCancellation}><Plus size={16}/>Add a cancellation</button>:<><Link className="button secondary" href="/#try">Back to the guided demo</Link><a className="button primary" href="/setup">Set up your business</a></>}</div></header>
  <section className="stats recovery-stats" aria-label="Revenue summary"><div><span>Still at risk</span><strong>{amount(metrics.atRisk)}</strong><small>Openings not yet refilled</small></div><div><span>Paid, not yet done</span><strong>{amount(metrics.upcoming)}</strong><small>Replacement booked · service not completed</small></div><div className="recovered-stat"><span>Recovered revenue</span><strong>{amount(metrics.recovered)}</strong><small>{metrics.completed} completed replacement{metrics.completed===1?'':'s'}</small></div><div><span>GhostSlot commission</span><strong>{amount(0)}</strong><small>Flat S$20/month plan instead</small></div></section>
  {data.business&&<PlanCard plan={(data.business as BusinessProfile&{plan?:Plan|null}).plan} stripeReady={data.stripeReady} recovered={metrics.recovered} busy={busy} onStart={()=>act('plan-start',{})} onCheck={()=>act('plan-check',{})} onCancel={()=>act('plan-cancel',{})}/>}
+ {data.business&&<MonthReport businessName={data.business.name} slots={data.slots}/>}
  {data.business&&<ConnectCard connect={(data.business as BusinessProfile&{connect?:ConnectState}).connect} stripeReady={data.stripeReady} busy={busy} onStart={()=>act('connect-start',{})} onCheck={()=>act('connect-check',{})} onDashboard={()=>act('connect-dashboard',{})}/>}
  {data.business&&<BusinessWorkspace business={data.business} services={data.services||[]} slots={data.slots} requests={data.requests} busy={busy} onAction={async(path,body)=>Boolean(await act(path,body))}/>}
  {data.business&&!visible.length&&<section className="business-no-cancellation"><h2>Your first recovery starts with an opening.</h2><p>Add a service, share your waitlist signup link, then enter a cancellation. This workspace starts empty.</p><button className="button primary" onClick={addCancellation}>Add cancellation</button></section>}

@@ -1,0 +1,1 @@
+ALTER TABLE `requests` ADD `date_to` text;
