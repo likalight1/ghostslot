@@ -98,7 +98,7 @@ export default function Home(){
 
   <footer className="hm-foot"><div className="hm-wrap hm-foot-in">
    <span className="hm-brand small"><span><Ghost size={16}/></span>ghostslot</span>
-   <nav aria-label="Footer"><a href="https://github.com/likalight1/ghostslot" target="_blank" rel="noreferrer"><Code size={15}/>Source on GitHub</a><a href="/GhostSlot-demo.mp4"><PlayCircle size={15}/>Earlier recorded walkthrough</a><a href="/DepositRescue-demo.mp4">Optional: Deposit Rescue</a><Link href="/dashboard">Dashboard</Link></nav>
+   <nav aria-label="Footer"><a href="https://github.com/likalight1/ghostslot" target="_blank" rel="noreferrer"><Code size={15}/>Source on GitHub</a><a href="/GhostSlot-demo.mp4"><PlayCircle size={15}/>Demo video (2 min)</a><a href="/DepositRescue-demo.mp4">Optional: Deposit Rescue</a><Link href="/dashboard">Dashboard</Link></nav>
    <small>Hack the Halls · Your First S$100. Stripe test mode only; no real money moves.</small>
   </div> <a href="/privacy">Privacy</a></footer>
  </div>;

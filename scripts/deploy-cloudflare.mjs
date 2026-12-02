@@ -51,9 +51,10 @@ if(flag('pages')){
  // Built outside the project tree: Pages auto-discovers config by walking up folders and would find the Workers one.
  const out=path.join(os.tmpdir(),'ghostslot-pages-deploy'),site=path.join(out,'site');
  rmSync(out,{recursive:true,force:true});
- cpSync(path.join(root,'dist','client'),site,{recursive:true});
+ // Never upload local secrets or tool files that the build copies next to the static assets.
+ cpSync(path.join(root,'dist','client'),site,{recursive:true,filter:source=>{const name=path.basename(source);return name!=='.dev.vars'&&name!=='.assetsignore'&&!name.startsWith('.env');}});
  cpSync(path.join(root,'dist','server'),path.join(site,'_worker.js'),{recursive:true,filter:source=>!/wrangler(\.deploy)?\.json$/.test(source)});
- writeFileSync(path.join(site,'_routes.json'),JSON.stringify({version:1,include:['/*'],exclude:['/_next/static/*','/images/*','/favicon.svg']}));
+ writeFileSync(path.join(site,'_routes.json'),JSON.stringify({version:1,include:['/*'],exclude:['/_next/static/*','/images/*','/favicon.svg','/GhostSlot-demo.mp4','/DepositRescue-demo.mp4','/demo-poster.jpg','/social-preview.png','/robots.txt']}));
  writeFileSync(path.join(out,'wrangler.json'),JSON.stringify({name:project,pages_build_output_dir:'./site',compatibility_date:config.compatibility_date,compatibility_flags:config.compatibility_flags,d1_databases:[{binding:'DB',database_name:databaseName,database_id:databaseId}]},null,1));
  run(process.execPath,[wranglerArgs[1],'pages','project','create',project,'--production-branch','main'],{cwd:out,allowFailure:true});
  run(process.execPath,[wranglerArgs[1],'pages','deploy','--project-name',project,'--branch','main','--commit-dirty=true','--no-bundle'],{cwd:out});
