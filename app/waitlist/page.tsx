@@ -17,6 +17,9 @@ export default function WaitlistPage(){
  const [token,setToken]=useState(''),[data,setData]=useState<WaitlistData|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [serviceId,setServiceId]=useState(''),[name,setName]=useState(''),[date,setDate]=useState(''),[flexible,setFlexible]=useState(false),[dateTo,setDateTo]=useState(''),[start,setStart]=useState('09:00'),[end,setEnd]=useState('18:00'),[budget,setBudget]=useState(''),[consent,setConsent]=useState(false),[whatsappConsent,setWhatsappConsent]=useState(false),[emailConsent,setEmailConsent]=useState(false),[email,setEmail]=useState(''),[today,setToday]=useState(''),[website,setWebsite]=useState(''),[lostOpen,setLostOpen]=useState(false),[lostEmail,setLostEmail]=useState(''),[lostNote,setLostNote]=useState('');
  const service=data?.services.find(s=>s.id===serviceId);
+ const [siteKey,setSiteKey]=useState<string|null>(null);
+ // Optional bot check: shown only when the deployment has Cloudflare Turnstile keys.
+ useEffect(()=>{fetch('/api/config').then(r=>r.json() as Promise<{turnstileSiteKey?:string|null}>).then(c=>{if(!c.turnstileSiteKey)return;setSiteKey(c.turnstileSiteKey);if(!document.querySelector('script[data-turnstile]')){const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js';s.async=true;s.defer=true;s.dataset.turnstile='1';document.head.appendChild(s);}}).catch(()=>{});},[]);
 
  useEffect(()=>{
   const controller=new AbortController();let alive=true;
@@ -34,6 +37,7 @@ export default function WaitlistPage(){
 
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();setError('');
+  const turnstileToken=String(new FormData(event.currentTarget).get('cf-turnstile-response')||'');
   const cents=Math.round(Number(budget)*100);
   if(!service){setError('Choose the service you want to join the waitlist for.');return;}
   if(!name.trim()){setError('Enter a name or alias so the business can recognize your request.');return;}
@@ -48,7 +52,7 @@ export default function WaitlistPage(){
   const wantsEmail=Boolean(data?.email?.available&&emailConsent);
   setBusy(true);
   try{
-   const response=await fetch('/api/waitlist?token='+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({serviceId,name:name.trim(),date,...(flexible&&dateTo&&dateTo!==date?{dateTo}:{}),start,end,budget:cents,consent:true,email:email.trim(),website,...(data?.whatsapp?.ready&&whatsappConsent?{whatsappConsent:true}:{}),...(wantsEmail?{emailConsent:true}:{})})});
+   const response=await fetch('/api/waitlist?token='+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({serviceId,name:name.trim(),date,...(flexible&&dateTo&&dateTo!==date?{dateTo}:{}),start,end,budget:cents,consent:true,email:email.trim(),website,...(turnstileToken?{turnstileToken}:{}),...(data?.whatsapp?.ready&&whatsappConsent?{whatsappConsent:true}:{}),...(wantsEmail?{emailConsent:true}:{})})});
    const result=await response.json() as {customerToken?:string;error?:string;warning?:string;updated?:boolean};
    if(!response.ok)throw new Error(result.error||'Your request could not be saved. Please try again.');
    if(typeof result.customerToken!=='string'||!result.customerToken)throw new Error('Your private page could not be opened. Please contact the business before submitting again.');
@@ -68,6 +72,7 @@ export default function WaitlistPage(){
      <label htmlFor="wl-name">Your name or alias<input id="wl-name" value={name} onChange={e=>setName(e.target.value)} maxLength={40} required disabled={busy} autoComplete="off" placeholder="e.g. Jamie"/></label>
      <label htmlFor="wl-email">Email<input id="wl-email" type="email" value={email} onChange={e=>setEmail(e.target.value)} maxLength={254} required disabled={busy} autoComplete="email" placeholder="you@example.com" aria-describedby="wl-email-help"/></label>
      <p id="wl-email-help" className="wl-help">Used only to send you your private link if you lose it{data.email?.available?' and, if you tick it below, offer alerts':''}. {data.business.name} does not see it.</p>
+     {siteKey&&<div className="cf-turnstile wl-turnstile" data-sitekey={siteKey} data-size="flexible"/>}
      <input className="wl-hp" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={website} onChange={e=>setWebsite(e.target.value)}/>
      <div className="wl-days" role="radiogroup" aria-label="Which days work"><button type="button" role="radio" aria-checked={!flexible} className={!flexible?'on':''} onClick={()=>setFlexible(false)} disabled={busy}>One day</button><button type="button" role="radio" aria-checked={flexible} className={flexible?'on':''} onClick={()=>{setFlexible(true);if(date&&!dateTo){const d=new Date(date+'T12:00:00+08:00');d.setDate(d.getDate()+6);setDateTo(d.toISOString().slice(0,10));}}} disabled={busy}>Any day in a range</button></div>
      <div className={flexible?'wl-time-grid':undefined}><label htmlFor="wl-date">{flexible?'First day':'Preferred date'}<input id="wl-date" type="date" min={today||undefined} value={date} onChange={e=>setDate(e.target.value)} required disabled={busy}/></label>{flexible&&<label htmlFor="wl-date-to">Last day<input id="wl-date-to" type="date" min={date||today||undefined} max={date?new Date(new Date(date+'T12:00:00+08:00').getTime()+13*86400000).toISOString().slice(0,10):undefined} value={dateTo} onChange={e=>setDateTo(e.target.value)} required disabled={busy}/></label>}</div>

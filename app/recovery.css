@@ -24,3 +24,6 @@
 .details-card .calendar-link{grid-column:1/-1;display:grid;gap:6px;font-size:13px}
 .details-card .calendar-link input{width:100%;padding:9px 10px;border-radius:10px;border:1px solid rgba(0,0,0,.15);font:inherit;font-size:12.5px}
 .details-card .calendar-link p{margin:0;opacity:.75}
+
+.auto-floor{display:grid;gap:6px;margin-top:10px;padding-top:10px;border-top:1px dashed rgba(0,0,0,.12)}
+.auto-floor>div{display:flex;gap:8px;flex-wrap:wrap}

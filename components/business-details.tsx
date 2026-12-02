@@ -2,7 +2,7 @@
 import {useState,type FormEvent} from 'react';
 import {MapPin,CalendarPlus} from 'lucide-react';
 
-type Props={area:string;address?:string|null;phone?:string|null;ownerEmail?:string|null;emailLogin?:boolean;busy:boolean;onSave:(body:Record<string,string>)=>Promise<unknown>;onCalendar?:()=>Promise<unknown>};
+type Props={referral?:{code:string;joined:number}|null;area:string;address?:string|null;phone?:string|null;ownerEmail?:string|null;emailLogin?:boolean;busy:boolean;onSave:(body:Record<string,string>)=>Promise<unknown>;onCalendar?:()=>Promise<unknown>};
 
 // Where customers go after booking, and the owner's private login email. Address and phone are shown to a
 // customer only once they have paid; the email is never shown to customers.
@@ -22,6 +22,7 @@ export default function BusinessDetails(p:Props){
    <label>Your email for login links<input name="ownerEmail" type="email" defaultValue={p.ownerEmail||''} maxLength={254}/></label>
    <button className="button primary" disabled={p.busy}>Save details</button>
   </form>:<div className="plan-actions"><button className="button secondary" onClick={()=>setOpen(true)}>{p.address||p.phone?'Edit details':'Add address and phone'}</button>{p.onCalendar&&<button className="button text-button" disabled={p.busy} onClick={calendarLink}><CalendarPlus size={15}/>{calendar?'New calendar address':'Add bookings to my calendar'}</button>}</div>}
+  {p.referral&&<div className="calendar-link"><label>Know another salon? Share GhostSlot with them<input readOnly value={(typeof location!=='undefined'?location.origin:'https://getghostslot.pages.dev')+'/setup?ref='+p.referral.code} onFocus={e=>e.currentTarget.select()}/></label><p>{p.referral.joined?`${p.referral.joined} business${p.referral.joined===1?'':'es'} joined with your link.`:'Nobody has joined with your link yet.'}</p></div>}
   {calendar&&<div className="calendar-link"><label>Private calendar address (subscribe in Google, Apple or Outlook Calendar)<input readOnly value={calendar} onFocus={e=>e.currentTarget.select()}/></label><p>Paid and completed GhostSlot bookings appear there. Anyone with this address can see them; make a new one to turn it off.</p></div>}
  </section>;
 }

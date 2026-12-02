@@ -5,7 +5,7 @@ import {schedulerIdentity,type SchedulerEnv} from './scheduler-auth';
 import type {WhatsAppEnv} from './whatsapp';
 import { sampleSlots, tomorrow, categories, serviceCategories, areas, matches, minutes, fee, type Slot, type Want, type DepositRescue, type RescueStatus, type Automation, type AutoOffer } from './model';
 
-type Env=WhatsAppEnv&SchedulerEnv&EmailEnv&{WHATSAPP_TWILIO_SANDBOX_JOIN_CODE?:string;WHATSAPP_MAX_DAILY_MESSAGES?:string;DB?:D1Database;STRIPE_SECRET_KEY?:string;STRIPE_WEBHOOK_SECRET?:string;STRIPE_CONNECTED_ACCOUNT_ID?:string;STRIPE_CONNECT_WEBHOOK_SECRET?:string;APP_URL?:string;TICK_SECRET?:string};
+type Env=WhatsAppEnv&SchedulerEnv&EmailEnv&{WHATSAPP_TWILIO_SANDBOX_JOIN_CODE?:string;WHATSAPP_MAX_DAILY_MESSAGES?:string;DB?:D1Database;STRIPE_SECRET_KEY?:string;STRIPE_WEBHOOK_SECRET?:string;STRIPE_CONNECTED_ACCOUNT_ID?:string;STRIPE_CONNECT_WEBHOOK_SECRET?:string;APP_URL?:string;TICK_SECRET?:string;TURNSTILE_SITE_KEY?:string;TURNSTILE_SECRET_KEY?:string};
 const json=(data:unknown,status=200,headers:Record<string,string>={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...headers}});
 const id=()=>crypto.randomUUID();
 // Stripe's Singapore card price (3.4% + S$0.50) is passed through to the business on customer payments,
@@ -107,6 +107,8 @@ async function businessAuth(request:Request,env:Env,path:string){
   db(env).prepare('INSERT INTO business_profiles (demo,name,area,public_token,recovery_hash,address,phone,owner_email) VALUES (?,?,?,?,?,?,?,?)').bind(demo,body.name.trim(),body.area.trim(),id(),await hashRecovery(key),cleanOptional(body.address),cleanOptional(body.phone),validEmail(body.ownerEmail)?body.ownerEmail.trim().toLowerCase():null),
  ]);
  await log(env,demo,'Business workspace created · no sample services, customers or appointments');
+ // Salon-to-salon referral: remember which business's link brought this one (only a short code, never the inviter's id).
+ if(typeof body.ref==='string'&&/^[a-f0-9]{10}$/.test(body.ref))await db(env).prepare('INSERT OR IGNORE INTO worker_state (key,value,at) VALUES (?,?,?)').bind('ref:'+demo,body.ref,Date.now()).run();
  return json({...await snapshot(env,demo),recoveryKey:key},200,ownerCookie(request,demo));
 }
 async function ownerBusinessAction(request:Request,env:Env,demo:string,path:string,body:Record<string,any>,business:BusinessRow){
@@ -127,11 +129,23 @@ async function ownerBusinessAction(request:Request,env:Env,demo:string,path:stri
  }
  // Last-minute price drop: the owner lowers an unclaimed opening by 10–30% of its listed price. The next tick re-matches,
  // so customers whose budget only fits the new price join the queue behind anyone already waiting.
+ if(path==='slot-auto-drop'){
+  // Automatic price drop: the price steps down as the appointment nears, never below the owner's floor.
+  const percent=Number(body.floorPercent);if(![0,10,20,30].includes(percent))return json({error:'Choose a lowest price of 10%, 20% or 30% off, or turn it off.'},400);
+  const row=await db(env).prepare("SELECT * FROM slots WHERE id=? AND demo=? AND source='business'").bind(String(body.slotId||''),demo).first<Slot>();
+  if(!row)return json({error:'That opening was not found.'},404);
+  if(percent===0){await db(env).prepare('DELETE FROM worker_state WHERE key=?').bind('floor:'+row.id).run();return json({...await snapshot(env,demo),notice:'Automatic price drop turned off. The current price stays.'});}
+  if(row.status!=='released')return json({error:'Automatic price drop works on open, unclaimed openings.'},409);
+  const floor=dropPrice(row.original,percent);
+  await db(env).prepare('INSERT INTO worker_state (key,value,at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,at=excluded.at').bind('floor:'+row.id,String(floor),Date.now()).run();
+  await autoDrop(env,row);
+  return json({...await snapshot(env,demo),notice:`Automatic price drop on. The price steps down as the time nears: −10% inside 3 hours, −20% inside 90 minutes, and ${'S$'+(floor/100).toFixed(2)} inside 45 minutes.`});
+ }
  if(path==='slot-price-drop'){
   const percent=Number(body.percent);if(![10,20,30].includes(percent))return json({error:'Choose a 10%, 20% or 30% price drop.'},400);
   const row=await db(env).prepare("SELECT * FROM slots WHERE id=? AND demo=? AND source='business'").bind(String(body.slotId||''),demo).first<Slot>();
   if(!row)return json({error:'That opening was not found.'},404);
-  const price=Math.max(1000,Math.round(row.original*(100-percent)/100/100)*100);
+  const price=dropPrice(row.original,percent);
   if(price>=row.price)return json({error:'The opening is already at or below that price.'},409);
   const result=await db(env).prepare("UPDATE slots SET price=? WHERE id=? AND status='released' AND checkout IS NULL").bind(price,row.id).run();
   if(!result.meta?.changes)return json({error:'This opening is being claimed or is no longer open, so its price cannot change.'},409);
@@ -176,6 +190,13 @@ async function ownerBusinessAction(request:Request,env:Env,demo:string,path:stri
  }
  return json({...await snapshot(env,demo),newSlot:created.id});
 }
+// Cloudflare Turnstile, only when both keys are configured. Without them the honeypot and rate limits still apply.
+async function humanCheck(env:Env,request:Request,token:unknown){
+ if(!env.TURNSTILE_SECRET_KEY||!env.TURNSTILE_SITE_KEY)return true;
+ if(typeof token!=='string'||!token||token.length>2048)return false;
+ const form=new FormData();form.set('secret',env.TURNSTILE_SECRET_KEY);form.set('response',token);const ip=request.headers.get('cf-connecting-ip');if(ip)form.set('remoteip',ip);
+ try{const res=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:form,signal:AbortSignal.timeout(8000)});const out=await res.json() as {success?:boolean};return out.success===true;}catch{return false;}
+}
 async function publicWaitlist(request:Request,env:Env){
  const token=new URL(request.url).searchParams.get('token')||'';
  if(!/^[a-f0-9-]{36}$/.test(token))return json({error:'This business waitlist link is invalid.'},404);
@@ -187,6 +208,7 @@ async function publicWaitlist(request:Request,env:Env){
  }
  if(request.method!=='POST')return json({error:'Not found'},405);const body=await readInput(request);
  if(typeof body.website==='string'&&body.website.trim())return json({error:'Your request could not be saved.'},400); // honeypot field bots fill in
+ if(!(await humanCheck(env,request,body.turnstileToken)))return json({error:'Please complete the quick “I’m human” check and try again.'},400);
  if(await limited(env,request,'join:'+business.demo,8,3600000))return tooMany();
  const service=await db(env).prepare('SELECT * FROM services WHERE id=? AND demo=? AND active=1').bind(String(body.serviceId||''),business.demo).first<ServiceRow>();
  if(!service)return json({error:'Choose an active service from this business.'},404);
@@ -307,6 +329,18 @@ async function advanceAutoState(env:Env,slot:Slot){
 async function automationView(env:Env,slot:string):Promise<Automation|null>{const campaign=await campaignFor(env,slot);if(!campaign)return null;const offers=await offersFor(env,slot);return {status:campaign.status,windowSeconds:campaign.window_seconds,eligibleCount:offers.length,offers:await Promise.all(offers.map(async x=>({id:x.id,name:x.name,status:x.status,token:x.token,expiresAt:x.expires_at,reason:x.reason,notification:await notificationView(env,x.id),email:await emailView(env,x.id)})))};}
 // Close to the appointment every minute counts: each person gets less time so more people can be asked.
 function offerWindow(slot:Slot,requested:number){if(slot.source!=='business')return requested;const left=(new Date(slot.date+'T'+slot.time+':00+08:00').getTime()-Date.now())/60000;return left<45?Math.min(requested,180):left<120?Math.min(requested,300):requested;}
+const dropPrice=(original:number,percent:number)=>Math.max(1000,Math.round(original*(100-percent)/100/100)*100);
+async function autoDrop(env:Env,slot:Slot){
+ if(slot.source!=='business'||slot.status!=='released'||slot.checkout)return;
+ const floorRow=await db(env).prepare('SELECT value FROM worker_state WHERE key=?').bind('floor:'+slot.id).first<{value:string}>();if(!floorRow)return;
+ const floor=Number(floorRow.value),left=(new Date(slot.date+'T'+slot.time+':00+08:00').getTime()-Date.now())/60000;
+ const target=Math.max(floor,left<45?floor:left<90?dropPrice(slot.original,20):left<180?dropPrice(slot.original,10):slot.original);
+ if(target>=slot.price)return;
+ const changed=await db(env).prepare("UPDATE slots SET price=? WHERE id=? AND status='released' AND checkout IS NULL AND price=?").bind(target,slot.id,slot.price).run();
+ if(!changed.meta?.changes)return;
+ await log(env,slot.demo,`Automatic price drop · now ${'S$'+(target/100).toFixed(2)} (was ${'S$'+(slot.price/100).toFixed(2)})`,slot.id);
+ await advanceAuto(env,(await slotFor(env,slot.demo,slot.id))!);
+}
 async function startAuto(env:Env,slot:Slot,seconds:unknown){
  if(![20,60,300,600,900].includes(Number(seconds)))return json({error:'Choose an offer window of 20 or 60 seconds (demo), or 5, 10 or 15 minutes.'},400);
  if(slot.source==='business'&&Number(seconds)<300)return json({error:'Real openings use offer windows of 5, 10 or 15 minutes.'},400);
@@ -499,16 +533,21 @@ async function firstHundred(env:Env){
  await db(env).prepare("INSERT INTO worker_state (key,value,at) VALUES ('first-100',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,at=excluded.at").bind(JSON.stringify(body),Date.now()).run();
  return json(body);
 }
-async function snapshot(env:Env,demo:string){let rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;for(const row of rows){await refreshHold(env,row);await refreshRefund(env,row);await settleRescue(env,row);await advanceAuto(env,(await slotFor(env,demo,row.id))!);}rows=(await db(env).prepare('SELECT * FROM slots WHERE demo=? ORDER BY rowid').bind(demo).all<Slot>()).results;
- const requests=(await db(env).prepare('SELECT * FROM requests WHERE demo=? ORDER BY rowid').bind(demo).all<Want>()).results;
+// Dashboards stay fast as a business grows: the newest 300 openings and 500 requests, and only live or recent
+// openings are re-checked against Stripe on each load (the background timer covers the rest).
+const SLOT_LIMIT=300,REQUEST_LIMIT=500;
+const recentSlots=async(env:Env,demo:string)=>(await db(env).prepare('SELECT * FROM (SELECT rowid AS r,* FROM slots WHERE demo=? ORDER BY rowid DESC LIMIT ?) ORDER BY r').bind(demo,SLOT_LIMIT).all<Slot&{r?:number}>()).results.map(({r,...row})=>row as Slot);
+async function snapshot(env:Env,demo:string){const yesterday=new Date(Date.now()+8*3600000-86400000).toISOString().slice(0,10);let rows=await recentSlots(env,demo);for(const row of rows.filter(x=>['holding','refund_pending','released','cancelled'].includes(x.status)||x.date>=yesterday)){await refreshHold(env,row);await refreshRefund(env,row);await settleRescue(env,row);await autoDrop(env,(await slotFor(env,demo,row.id))!);await advanceAuto(env,(await slotFor(env,demo,row.id))!);}rows=await recentSlots(env,demo);
+ const requests=(await db(env).prepare('SELECT * FROM (SELECT rowid AS r,* FROM requests WHERE demo=? ORDER BY active DESC, rowid DESC LIMIT ?) ORDER BY r').bind(demo,REQUEST_LIMIT).all<Want&{r?:number}>()).results.map(({r,...w})=>w as Want);
  const events=(await db(env).prepare('SELECT id,label,at,slot FROM events WHERE demo=? ORDER BY at DESC, rowid DESC LIMIT 25').bind(demo).all()).results;
  const links=(await db(env).prepare('SELECT slot,token FROM slot_links WHERE slot IN (SELECT id FROM slots WHERE demo=?)').bind(demo).all<{slot:string;token:string}>()).results;
  const rescues=(await db(env).prepare('SELECT * FROM deposit_rescues WHERE slot IN (SELECT id FROM slots WHERE demo=?)').bind(demo).all<RescueRow>()).results;
  const automations=await Promise.all(rows.map(row=>automationView(env,row.id)));
+ const floors=new Map((await db(env).prepare("SELECT key,value FROM worker_state WHERE key IN (SELECT 'floor:'||id FROM slots WHERE demo=?)").bind(demo).all<{key:string;value:string}>()).results.map(x=>[x.key.slice(6),Number(x.value)]));
  const cancelAsks=new Set((await db(env).prepare("SELECT slot FROM events WHERE demo=? AND id LIKE 'cxl-%'").bind(demo).all<{slot:string}>()).results.map(x=>x.slot));
  const business=await businessFor(env,demo),services=(await db(env).prepare('SELECT * FROM services WHERE demo=? ORDER BY rowid').bind(demo).all<ServiceRow>()).results;
  if(business)await dispatchNotifications(env);
- return {business:business?{...businessView(business),waitlistToken:business.public_token,whatsapp:publicWhatsApp(env),scheduler:await schedulerStatus(env),plan:await planFor(env,demo),access:await accessFor(env,demo),ownerEmail:business.owner_email||null,emailLogin:emailConfig(env).ready,connect:connectView(await connectFor(env,demo)),insights:await insightsFor(env,demo)}:null,services:services.map(s=>({...serviceView(s),active:Boolean(s.active)})),slots:rows.map(({hold,checkout,payment,refund,...row},index)=>{const rescue=rescues.find(x=>x.slot===row.id);return {...row,cancelRequested:cancelAsks.has(row.id),checkoutPending:Boolean(checkout),share_token:links.find(x=>x.slot===row.id)?.token||null,rescue:rescue?rescueView(rescue):null,automation:automations[index]};}),requests:requests.map(({customer_token,contact_email,...want}:Want&{contact_email?:string|null})=>business?{...want,budget:null,budgetFits:want.budget>=(services.find(s=>s.id===want.service_id)?.price??Infinity),active:Boolean(want.active)}:{...want,active:Boolean(want.active)}),events,stripeReady:ready(env),connectReady:Boolean((await connectFor(env,demo))?.charges||(!business&&env.STRIPE_CONNECTED_ACCOUNT_ID)),webhookReady:Boolean(env.STRIPE_WEBHOOK_SECRET)};
+ return {business:business?{...businessView(business),waitlistToken:business.public_token,whatsapp:publicWhatsApp(env),scheduler:await schedulerStatus(env),plan:await planFor(env,demo),access:await accessFor(env,demo),referral:await referralFor(env,demo),ownerEmail:business.owner_email||null,emailLogin:emailConfig(env).ready,connect:connectView(await connectFor(env,demo)),insights:await insightsFor(env,demo)}:null,services:services.map(s=>({...serviceView(s),active:Boolean(s.active)})),slots:rows.map(({hold,checkout,payment,refund,...row},index)=>{const rescue=rescues.find(x=>x.slot===row.id);return {...row,autoFloor:floors.get(row.id)??null,cancelRequested:cancelAsks.has(row.id),checkoutPending:Boolean(checkout),share_token:links.find(x=>x.slot===row.id)?.token||null,rescue:rescue?rescueView(rescue):null,automation:automations[index]};}),requests:requests.map(({customer_token,contact_email,...want}:Want&{contact_email?:string|null})=>business?{...want,budget:null,budgetFits:want.budget>=(services.find(s=>s.id===want.service_id)?.price??Infinity),active:Boolean(want.active)}:{...want,active:Boolean(want.active)}),events,stripeReady:ready(env),connectReady:Boolean((await connectFor(env,demo))?.charges||(!business&&env.STRIPE_CONNECTED_ACCOUNT_ID)),webhookReady:Boolean(env.STRIPE_WEBHOOK_SECRET)};
 }
 
 // GhostSlot's own S$20/month plan: a Stripe Billing subscription in test mode. State lives in worker_state (no migration).
@@ -709,7 +748,7 @@ export async function runBackgroundRefill(env:Env){
   const rows=(await database.prepare("SELECT s.* FROM slots s JOIN auto_campaigns c ON c.slot=s.id WHERE s.source='business' AND (c.status IN ('running','exhausted','paused') OR s.status='holding') ORDER BY c.last_tick,c.created LIMIT 40").all<Slot>()).results;
   for(const row of rows){
    if(Date.now()-now>30000)break;
-   try{const before=await database.prepare("SELECT COUNT(*) AS n FROM auto_offers WHERE slot=? AND status='expired'").bind(row.id).first<{n:number}>();await refreshHold(env,row);await advanceAuto(env,(await slotFor(env,row.demo,row.id))!);const after=await database.prepare("SELECT COUNT(*) AS n FROM auto_offers WHERE slot=? AND status='expired'").bind(row.id).first<{n:number}>();expiredOffers+=Math.max(0,(after?.n||0)-(before?.n||0));processed++;}catch{errors++;}
+   try{const before=await database.prepare("SELECT COUNT(*) AS n FROM auto_offers WHERE slot=? AND status='expired'").bind(row.id).first<{n:number}>();await refreshHold(env,row);await autoDrop(env,(await slotFor(env,row.demo,row.id))!);await advanceAuto(env,(await slotFor(env,row.demo,row.id))!);const after=await database.prepare("SELECT COUNT(*) AS n FROM auto_offers WHERE slot=? AND status='expired'").bind(row.id).first<{n:number}>();expiredOffers+=Math.max(0,(after?.n||0)-(before?.n||0));processed++;}catch{errors++;}
    await database.prepare('UPDATE auto_campaigns SET last_tick=? WHERE slot=?').bind(Date.now(),row.id).run();
   }
   try{delivery=await dispatchNotifications(env,10);}catch{errors++;}
@@ -720,6 +759,8 @@ export async function runBackgroundRefill(env:Env){
   const cutoff=new Date(Date.now()+8*3600000-30*86400000).toISOString().slice(0,10);
   await database.prepare("UPDATE requests SET name='Former customer',contact_email=NULL,active=0 WHERE name<>'Former customer' AND demo IN (SELECT demo FROM business_profiles) AND (active=0 OR COALESCE(date_to,date)<?)").bind(cutoff).run();
   await database.prepare("DELETE FROM worker_state WHERE (key LIKE 'rl:%' OR key LIKE 'login:%') AND at<?").bind(Date.now()-86400000).run();
+  await database.prepare("DELETE FROM worker_state WHERE key LIKE 'err:%' AND at<?").bind(Date.now()-7*86400000).run();
+  await database.prepare("DELETE FROM worker_state WHERE key LIKE 'floor:%' AND at<?").bind(Date.now()-60*86400000).run();
   return {processed,errors,expiredOffers,...delivery};
  }finally{await database.prepare("UPDATE worker_state SET at=0 WHERE key='refill_lock' AND value=?").bind(lock).run();}
 }
@@ -738,6 +779,11 @@ async function calendarFeed(request:Request,env:Env){
  const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//GhostSlot//Refilled bookings//EN','CALSCALE:GREGORIAN',`X-WR-CALNAME:${icsText(business.name+' · GhostSlot')}`,'X-WR-TIMEZONE:Asia/Singapore',...events,'END:VCALENDAR',''].join('\r\n');
  return new Response(body,{headers:{'content-type':'text/calendar; charset=utf-8','cache-control':'private, max-age=300','x-robots-tag':'noindex'}});
 }
+// A small, redacted error log in D1 (kept 7 days) so failures are visible without a third-party tracker.
+// Read it with: node scripts/recent-errors.mjs
+async function recordError(env:Env,request:Request,message:string){try{const path=new URL(request.url).pathname;await db(env).prepare('INSERT INTO worker_state (key,value,at) VALUES (?,?,?)').bind('err:'+id(),JSON.stringify({path,method:request.method,message:message.replace(/(?:sk|rk|rkcs|whsec)_(?:test|live)?_?[A-Za-z0-9]+/g,'[redacted]').replace(/[^\s@]+@[^\s@]+/g,'[email]').slice(0,300)}),Date.now()).run();}catch{}}
+const referralCode=async(demo:string)=>(await hashRecovery('ref:'+demo)).slice(0,10);
+async function referralFor(env:Env,demo:string){const code=await referralCode(demo);const n=(await db(env).prepare("SELECT COUNT(*) AS n FROM worker_state WHERE key LIKE 'ref:%' AND value=?").bind(code).first<{n:number}>())?.n||0;return {code,joined:n};}
 async function sameSecret(a:string,b:string){const enc=new TextEncoder();const [x,y]=await Promise.all([crypto.subtle.digest('SHA-256',enc.encode(a)),crypto.subtle.digest('SHA-256',enc.encode(b))]);const u=new Uint8Array(x),v=new Uint8Array(y);let d=0;for(let i=0;i<u.length;i++)d|=u[i]^v[i];return d===0;}
 async function tickEndpoint(request:Request,env:Env){
  if(request.method!=='POST')return json({error:'POST required'},405);
@@ -778,7 +824,7 @@ async function route(request:Request,env:Env){try{const url=new URL(request.url)
  if(path==='first-100')return await firstHundred(env);
  if(path==='waitlist')return await publicWaitlist(request,env);
  if(path==='waitlist-status')return await publicWaitlistStatus(request,env);
- if(path==='config'&&request.method==='GET')return json({email:emailConfig(env).ready,whatsapp:publicWhatsApp(env).ready,stripe:ready(env)});
+ if(path==='config'&&request.method==='GET')return json({email:emailConfig(env).ready,whatsapp:publicWhatsApp(env).ready,stripe:ready(env),turnstileSiteKey:env.TURNSTILE_SECRET_KEY&&env.TURNSTILE_SITE_KEY?env.TURNSTILE_SITE_KEY:null});
  if(path==='waitlist-link')return await waitlistLink(request,env);
  if(['business-create','business-resume','business-login-request','business-login'].includes(path))return await businessAuth(request,env,path);
  if(path==='demo-start'&&request.method==='POST'){await readInput(request);if(await limited(env,request,'demo',20,3600000))return tooMany();const fresh=await seed(env);return json(await snapshot(env,fresh),200,ownerCookie(request,fresh));}
@@ -793,7 +839,7 @@ async function route(request:Request,env:Env){try{const url=new URL(request.url)
  const business=await businessFor(env,demo);
  if(['plan-start','plan-check','plan-cancel','plan-portal'].includes(path)){if(!business)return json({error:'Create or resume your business workspace first.'},403);return await planAction(env,url,demo,path);}
  if(['connect-start','connect-check','connect-dashboard','connect-instant-payout'].includes(path)){if(!business)return json({error:'Create or resume your business workspace first.'},403);return await connectAction(env,url,demo,path,business);}
- if(['calendar-link','business-recovery','business-profile','business-service','service-archive','business-cancellation','business-vip','slot-price-drop'].includes(path)){
+ if(['calendar-link','business-recovery','business-profile','business-service','service-archive','business-cancellation','business-vip','slot-price-drop','slot-auto-drop'].includes(path)){
   if(!business)return json({error:'Create or resume your business workspace first.'},403);
   return await ownerBusinessAction(request,env,demo,path,body,business);
  }
@@ -864,4 +910,4 @@ async function route(request:Request,env:Env){try{const url=new URL(request.url)
  else if(path==='duplicate'){if(!['paid','completed'].includes(row.status))return json({error:'Complete a test payment first.'},400);await log(env,demo,'Duplicate event ignored · no second booking',row.id,`duplicate-${row.id}`);}
  else return json({error:'Not found'},404);
  return json(await snapshot(env,demo));
- }catch(error){console.error('request failed',error);const message=error instanceof Error?error.message:'Unexpected error';return json({error:message.replace(/(?:sk|rk|rkcs)_(?:test|live)_[A-Za-z0-9]+/g,'[redacted]')},error instanceof InputError?error.status:500);}}
+ }catch(error){console.error('request failed',error);const message=error instanceof Error?error.message:'Unexpected error';if(!(error instanceof InputError))await recordError(env,request,message);return json({error:message.replace(/(?:sk|rk|rkcs)_(?:test|live)_[A-Za-z0-9]+/g,'[redacted]')},error instanceof InputError?error.status:500);}}

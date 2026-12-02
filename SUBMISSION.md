@@ -38,6 +38,15 @@ Open the demo and press **Try the demo**: a guided, resettable walkthrough runs 
 - GitHub Actions runs the type check and all four test suites on every push (`npm test`).
 - The demo video's payment scene now shows the one-tap Checkout with PayNow.
 
+### Final additions on 2 December 2026
+
+- **Automatic price drop**: the owner picks a lowest price; GhostSlot steps the price down as the appointment nears and re-matches customers whose budget now fits.
+- **Optional Cloudflare Turnstile** on waitlist sign-up (off until keys are set; honeypot and rate limits always on).
+- **Salon-to-salon referral link** with a joined count on the dashboard.
+- Dashboards load at most the newest 300 openings and 500 requests; a redacted 7-day server error log (`node scripts/recent-errors.mjs`).
+- Offer page states the cancellation and no-show policy; delivery panel no longer describes the old GitHub schedule as the main timer.
+- `npm run smoke` runs read-only checks against the live site; [docs/ON-STAGE.md](docs/ON-STAGE.md) is a run-sheet for a live demo on a judge's phone.
+
 ## Submission links
 
 - Demo URL: https://getghostslot.pages.dev/ (the submitted `/demo` path shows the same page)
@@ -90,6 +99,15 @@ Open `/` in one tab. Press Restart in the demo before going on stage. Keep a rec
 
 **1:45–2:00 · Money and our first S$100.** [Mark the appointment done → result; optionally flash a business dashboard with "Plan active"]
 "The owner marks it done: S$80 recovered, zero messages typed. And this is how a business pays us: a S$20 monthly Stripe subscription, no commission, so one refill covers four months. Five salons is our first S$100. We haven't sold it yet. Our next step is signing those five."
+
+### Numbers to have ready (vendor and press sources, so treat as directional)
+
+- Salons lose about **7% of monthly revenue** to cancellations, and **62% of cancellations come with less than 24 hours' notice** (Fresha UK salon survey, December 2025).
+- Automated outreach fills a slot in about **12 minutes, versus 45+ minutes** by hand; mature waitlist programmes reach **50–70% fill rates** (booking-software vendor reports).
+- Singapore's consumer association **CASE** reported about **S$1.9M lost to beauty-package prepayments** in the first half of 2026. GhostSlot's angle: **pay per slot, not per package**. The customer pays only for one appointment they've chosen, at the moment they claim it.
+- Our honest position: **S$0 revenue so far, test mode only.** One refill (S$80) is four months of the S$20 plan, and five salons on the plan is the first S$100 a month.
+
+Live on-stage version with a judge's phone: see [docs/ON-STAGE.md](docs/ON-STAGE.md).
 
 ## Video (to record, about 2 minutes)
 

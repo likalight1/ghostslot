@@ -110,7 +110,8 @@ Existing tools mostly **broadcast** the opening or **alert staff**, then leave t
 - 👥 **Multi-staff openings**: two stylists free at the same time can each list an opening
 - 👻 **Sequential offers**: one customer at a time, auto-advance on pass or timeout
 - ⭐ **VIP customers**: star a regular and they are offered openings first
-- 📉 **Last-minute price drop**: −10%, −20% or −30% re-matches customers with lower budgets
+- 📉 **Last-minute price drop**: −10%, −20% or −30% re-matches customers with lower budgets, or **automatic**: the price steps down as the time nears (−10% inside 3 h, −20% inside 90 min, the owner's floor inside 45 min), never below the floor
+- 🤝 **Referral link**: owners share `/setup?ref=…` with other salons and see how many joined
 - 📊 **Recovery insights**: fill rate, median time to fill, passes and timeouts
 - 🧾 **Monthly report**: completed revenue vs paid-not-yet-done, with "Copy report"
 - 🖨️ **Printable QR poster** (`/poster?token=…`) for the front desk
@@ -133,7 +134,7 @@ Existing tools mostly **broadcast** the opening or **alert staff**, then leave t
 - ⏱️ **Cloudflare cron Worker** every minute: offers advance with no page open
 - 🧪 **14 days free from signup (no card)**, then offers need the S$20/month plan; **`FOUNDER`** promo code and **Manage billing** portal
 - 📈 **Public `/first-100` tracker**: counts only invoices Stripe marked paid
-- 🛡️ **Abuse and privacy controls**: per-IP rate limits, bot honeypot, one request per email and service, owners never see budgets or emails, [privacy notice](https://getghostslot.pages.dev/privacy) with 30-day retention
+- 🛡️ **Abuse and privacy controls**: per-IP rate limits, bot honeypot, optional Cloudflare Turnstile, one request per email and service, owners never see budgets or emails, [privacy notice](https://getghostslot.pages.dev/privacy) with 30-day retention
 - 🕹️ **Guided demo**: resettable walkthrough on the real API with a fictional salon
 
 </td>
@@ -308,7 +309,7 @@ Copy `.env.example` to `.dev.vars` (local) or set these as Cloudflare secrets (h
 | `STRIPE_SECRET_KEY` | ✅ for payments | Stripe **test** secret key. Never use a live key. |
 | `STRIPE_WEBHOOK_SECRET` | ✅ for payments | Signing secret for `/api/webhook` (from `stripe listen` or the dashboard endpoint) |
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | | Signing secret of a second endpoint scoped to Connected accounts (`account.updated`) |
-| `STRIPE_CONNECTED_ACCOUNT_ID` | | Fallback destination for businesses without payouts set up. Leave empty normally. |
+| `STRIPE_CONNECTED_ACCOUNT_ID` | | Destination for the **sample** salon's payments only. Real businesses are paid only into their own Connect account. |
 | `APP_URL` | ✅ | Public origin for Checkout return URLs, e.g. `http://localhost:5173` |
 | `REFILL_SCHEDULER_ENABLED` | | `1` enables the backup GitHub Actions (OIDC) scheduler |
 | `RESEND_API_KEY` | | Turns on email alerts (with `EMAIL_FROM` and `APP_URL`) |
@@ -320,6 +321,8 @@ Copy `.env.example` to `.dev.vars` (local) or set these as Cloudflare secrets (h
 | `WHATSAPP_TWILIO_SANDBOX_JOIN_CODE` | | Twilio sandbox join code shown to test customers |
 | `WHATSAPP_META_*` | | Meta Cloud API alternative (access token, phone number id, app secret, verify token, graph version, sender, template) |
 | `WHATSAPP_MAX_DAILY_MESSAGES` | | Daily WhatsApp cap (default `100`) |
+| `TICK_SECRET` | | Shared secret between the site and the `ghostslot-cron` Worker for `/api/internal/tick` (set on both) |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | | Turn on Cloudflare Turnstile on waitlist sign-up (`scripts/set-turnstile-secrets.ps1`) |
 
 Email setup: [docs/operations.md](docs/operations.md#email-offer-alerts) · WhatsApp setup: [WHATSAPP-SETUP.md](WHATSAPP-SETUP.md)
 
@@ -348,6 +351,8 @@ node scripts/test-background.mjs   # scheduler and background progression
 node scripts/test-live.mjs         # public availability parser
 npx tsc --noEmit                   # type check
 npm test                           # the four main suites (also run by GitHub Actions on every push)
+npm run smoke                      # read-only checks against the live site
+node scripts/recent-errors.mjs     # server errors recorded in the last 7 days (redacted)
 npm run lint                       # ESLint
 ```
 

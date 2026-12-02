@@ -638,6 +638,30 @@ try {
    const shortWin=await api('business-cancellation',{serviceId:serviceA,date,time:'15:15'},platform);assert.equal((await api('auto-start',{slotId:shortWin.data.newSlot,windowSeconds:20},platform)).status,400,'20-second windows are demo-only');
    const near=sgt(Date.now()+40*60000);if(near.time>'00:45'&&near.time<'22:00'){const n=await api('business-cancellation',{serviceId:serviceA,...near},platform);assert.equal(n.status,200,JSON.stringify(n.data));
     const ns=(await api('auto-start',{slotId:n.data.newSlot,windowSeconds:900},platform)).data.slots.find(x=>x.id===n.data.newSlot);assert.equal(ns.automation.windowSeconds,180,'40 minutes out, each person gets 3 minutes');await api('auto-stop',{slotId:ns.id},platform);}
+   {// Automatic price drop: nothing changes far out; inside 45 minutes the price reaches the owner's floor, never below.
+    const o=await api('business-cancellation',{serviceId:serviceA,date,time:'14:15'},platform);const id=o.data.newSlot;await api('auto-start',{slotId:id,windowSeconds:300},platform);
+    let r=await api('slot-auto-drop',{slotId:id,floorPercent:20},platform);assert.equal(r.status,200,JSON.stringify(r.data));let row=r.data.slots.find(x=>x.id===id);assert.equal(row.price,row.original,'no drop while the appointment is far away');assert.equal(row.autoFloor,6400);
+    const soonish=sgt(Date.now()+40*60000);sqlite.prepare('UPDATE slots SET date=?,time=? WHERE id=?').run(soonish.date,soonish.time,id);
+    row=(await api('state',undefined,platform)).data.slots.find(x=>x.id===id);assert.equal(row.price,6400,'40 minutes out, the price is at the floor');
+    sqlite.prepare('UPDATE slots SET date=?,time=? WHERE id=?').run(sgt(Date.now()+20*60000).date,sgt(Date.now()+20*60000).time,id);assert.equal((await api('state',undefined,platform)).data.slots.find(x=>x.id===id).price,6400,'never below the floor');
+    assert.equal((await api('slot-auto-drop',{slotId:id,floorPercent:15},platform)).status,400);r=await api('slot-auto-drop',{slotId:id,floorPercent:0},platform);assert.equal(r.data.slots.find(x=>x.id===id).autoFloor,null);await api('auto-stop',{slotId:id},platform);}
+   {// Optional Turnstile: off without keys; with keys, sign-up needs a token Cloudflare accepts.
+    const realFetch=globalThis.fetch;let checks=0;globalThis.fetch=async(u,init)=>{if(String(u).startsWith('https://challenges.cloudflare.com/')){checks++;return Response.json({success:init.body.get('response')==='good-token'});}return realFetch(u,init);};
+    try{const tenv={...env,...platform,TURNSTILE_SITE_KEY:'site_fixture',TURNSTILE_SECRET_KEY:'secret_fixture'};
+     const join=t=>handle(new Request('https://ghostslot.example/api/waitlist?token='+tokenA,{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://ghostslot.example'},body:JSON.stringify({...joinBody,name:'Human check',email:'human@example.com',...(t?{turnstileToken:t}:{})})}),tenv);
+     assert.equal((await join()).status,400,'token required when Turnstile is on');assert.equal((await join('bad-token')).status,400);assert.equal((await join('good-token')).status,200);assert.equal(checks,2);
+     assert.equal((await (await handle(new Request('https://ghostslot.example/api/config'),tenv)).json()).turnstileSiteKey,'site_fixture');
+     assert.equal((await (await handle(new Request('https://ghostslot.example/api/config'),{...env,...platform})).json()).turnstileSiteKey,null);}
+    finally{globalThis.fetch=realFetch;}}
+   {// Unexpected failures land in a redacted 7-day error log; user input errors do not.
+    const before=sqlite.prepare("SELECT COUNT(*) AS n FROM worker_state WHERE key LIKE 'err:%'").get().n;
+    assert.equal((await api('business-service',{name:'',category:'x'},platform)).status,400);assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM worker_state WHERE key LIKE 'err:%'").get().n,before,'input errors are not logged');
+    const logged=sqlite.prepare("SELECT value FROM worker_state WHERE key LIKE 'err:%'").all().map(r=>r.value).join(' ');assert.ok(logged.includes('"path"'),'earlier server failures were recorded');assert.ok(!/sk_test_|@example\.com/.test(logged),'error log is redacted');}
+   {// Salon-to-salon referral link: a business created from it is counted for the inviter; bad codes are ignored.
+    const ref=(await api('state',undefined,platform)).data.business.referral;assert.match(ref.code,/^[a-f0-9]{10}$/);
+    const create=r=>handle(new Request('https://ghostslot.example/api/business-create',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://ghostslot.example'},body:JSON.stringify({name:'Referred Studio',area:'Bishan',ref:r})}),{...env,...platform});
+    assert.equal((await create(ref.code)).status,200);assert.equal((await create('not-a-code')).status,200);
+    assert.equal((await api('state',undefined,platform)).data.business.referral.joined,ref.joined+1);}
    const strayKeys=refundKeys.length;
    assert.equal((await sendEvent({id:'evt_orphan',object:'event',type:'checkout.session.completed',livemode:false,data:{object:{id:'cs_orphan',object:'checkout.session',mode:'payment',livemode:false,payment_status:'paid',status:'complete',currency:'sgd',amount_total:8000,payment_intent:'pi_orphan',metadata:{ghostslot_demo:demoId,slot_id:extra.id,hold_id:'hold_long_gone',connected:'1'}}}})).status,200);
    assert.equal(refundKeys.length,strayKeys+1);assert.equal(refundKeys.at(-1),'orphan-pi_orphan','a payment for a lost hold is refunded once');assert.equal(refundForm.get('reverse_transfer'),'true');
@@ -726,7 +750,7 @@ try {
   await api('complete',{slotId:laterSlot},platform);
   assert.equal((await publicCall('waitlist-status',firstCustomer)).data.offers.find(x=>x.token===laterOffer.token).bookingStatus,'completed');
   assert.equal((await publicCall('waitlist-status',firstCustomer)).data.offers.find(x=>x.token!==laterOffer.token).bookingStatus,undefined);
-  console.log('PASS: 30-minute lead time, real offer windows that shorten near start time, stray-payment auto-refunds, tick secret, no shared-account payouts, customer cancel requests, private calendar feed, Instant Payouts, required contact + dedupe, honeypot, private budgets, multi-staff openings, Checkout hold cap, one-tap claim, 14-day plan gate, signed-out state, VIP-first offers, last-minute price drop re-matching, first-S$100 tracker, empty business onboarding, hashed recovery/rotation, tenant and service isolation, real date/consent checks, private/public separation, idempotent cancellations, late waitlist joins, leave/hold safety, archival and explicit demo switching.');
+  console.log('PASS: referral link, error log, optional Turnstile, automatic price drop to a floor, 30-minute lead time, real offer windows that shorten near start time, stray-payment auto-refunds, tick secret, no shared-account payouts, customer cancel requests, private calendar feed, Instant Payouts, required contact + dedupe, honeypot, private budgets, multi-staff openings, Checkout hold cap, one-tap claim, 14-day plan gate, signed-out state, VIP-first offers, last-minute price drop re-matching, first-S$100 tracker, empty business onboarding, hashed recovery/rotation, tenant and service isolation, real date/consent checks, private/public separation, idempotent cancellations, late waitlist joins, leave/hold safety, archival and explicit demo switching.');
   }
   console.log('PASS: Stripe transport fixtures, atomic holds, amount verification, signed webhook replay, Connect fee/refund parameters, failure rollback, cancellation, completion accounting. Real Stripe credentials still required for an end-to-end Checkout test.');
 } finally {
