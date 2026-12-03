@@ -101,7 +101,8 @@ export async function sendWhatsApp(env:WhatsAppEnv,input:WhatsAppSendInput):Prom
  const timeout=Math.max(250,Math.min(10000,Number(env.WHATSAPP_TIMEOUT_MS)||8000));
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  try{
-  const response=await fetch(endpoint,{method:'POST',headers,body,signal:controller.signal,redirect:'error'});
+  const response=await fetch(endpoint,{method:'POST',headers,body,signal:controller.signal,redirect:'manual'});
+  // Cloudflare Workers reject redirect:'error'. With 'manual', a redirect comes back as a non-2xx response and fails below.
   const raw=await response.text();let payload:any=null;if(raw.length<=65536){try{payload=JSON.parse(raw);}catch{}}
   const code=safeCode(config.provider==='meta'?payload?.error?.code:payload?.code??payload?.error_code);
   if(response.status>=500||response.status===408)return {status:'unknown',errorCode:'provider_unavailable'};

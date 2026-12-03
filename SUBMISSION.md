@@ -47,10 +47,18 @@ Open the demo and press **Try the demo**: a guided, resettable walkthrough runs 
 - Offer page states the cancellation and no-show policy; delivery panel no longer describes the old GitHub schedule as the main timer.
 - `npm run smoke` runs read-only checks against the live site; [docs/ON-STAGE.md](docs/ON-STAGE.md) is a run-sheet for a live demo on a judge's phone.
 
+## Changes on 3 December 2026
+
+- Email offer alerts are live through Resend.
+- WhatsApp: Twilio connected; pairing works without a webhook by reading Twilio's message log. Offer delivery is blocked by the trial sandbox's template-only rule (see the table).
+- Fixed: WhatsApp sends used `fetch(..., {redirect:'error'})`, which Cloudflare Workers reject, so every send failed before reaching the provider. Now `redirect:'manual'`, with a test.
+- Landing page "What works today" table brought up to date.
+- Demo video re-rendered with the newer features.
+
 ## Submission links
 
 - Demo URL: https://getghostslot.pages.dev/ (the submitted `/demo` path shows the same page)
-- Video URL: **to record** (see "Video" below). Upload unlisted to YouTube and paste the link here.
+- Video URL: **paste the YouTube link of the 3 December video here** (unlisted).
 - GitHub repository URL: https://github.com/likalight1/ghostslot
 
 ## What works today, and what does not yet
@@ -62,11 +70,11 @@ Open the demo and press **Try the demo**: a guided, resettable walkthrough runs 
 | Stripe Checkout (sandbox), signed webhooks, return verification | Working in the Stripe sandbox. Verified on 1 Dec 2026 in the dedicated GhostSlot sandbox with test card 4242: the guided demo paid through Stripe Checkout, Stripe's signed `checkout.session.completed` webhook was delivered with HTTP 200, and the booking went paid, then completed. |
 | Double-booking protection | Working. The guided demo's "Try to book it again" gets HTTP 409 from the server. |
 | Business onboarding: `/setup` → services → waitlist link → cancellation → dashboard (`/dashboard`) | Working. Covered by offline tests. |
-| Email offer alerts (Resend) | Built and tested offline (`scripts/test-email.mjs`): opt-in, one email per offer, unsubscribe, retries, daily cap. No Resend key on the demo yet, so the option is hidden and no email has been sent. |
-| WhatsApp alerts | Built and tested offline (Twilio or Meta). Switch on with `scripts/set-whatsapp-secrets.ps1` (Twilio WhatsApp Sandbox). Live delivery not yet verified. |
+| Email offer alerts (Resend) | Working live. Verified 3 Dec 2026: a real cancellation at Lumière sent the offer email through Resend (`sent`). Until a domain is verified in Resend, its shared sender only reaches the account owner's address. |
+| WhatsApp alerts | Partly. Connected to Twilio on 3 Dec 2026, and a real phone joined the sandbox and paired with its waitlist request (Twilio's new trial sandbox has no inbound webhook setting, so GhostSlot now finds the pairing message in Twilio's message log). Offer messages were refused with Twilio error 21654: the trial sandbox only sends Twilio's own pre-approved Content templates. Delivery needs an approved template (`WHATSAPP_TWILIO_CONTENT_SID`) on an upgraded account. |
 | Offers advancing with no page open | Working. A Cloudflare cron Worker (`ghostslot-cron`) runs every minute and calls the site's throttled tick; verified on 1 Dec 2026 from the live database's last-run time. Open pages also advance offers. The older GitHub Actions job is now only a backup. |
 | GhostSlot's own S$20/month plan | Working in Stripe test mode (Stripe Billing subscription via Checkout). Verified 1 Dec 2026: subscribe, confirm on return, cancel. Every business gets 14 days free from signup with no card; after that, starting offers requires the plan (HTTP 402 otherwise). |
-| Stripe Connect: each business gets paid directly | Built and tested offline (`scripts/test-server.mjs`): per-business Express account, Stripe-hosted onboarding link, status check and `account.updated` webhook, destination charges with no platform fee, transfer reversal on refund. Live check on 1 Dec 2026: "Set up payouts" created a connected account in the GhostSlot sandbox and returned Stripe's onboarding link. Finishing onboarding and a payment routed to that account have not been run yet. |
+| Stripe Connect: each business gets paid directly | Built and tested offline (`scripts/test-server.mjs`): per-business Express account, Stripe-hosted onboarding link, status check and `account.updated` webhook, destination charges with no platform fee, transfer reversal on refund. Live check on 1 Dec 2026: "Set up payouts" created a connected account in the GhostSlot sandbox and returned Stripe's onboarding link. Lumière's onboarding link was reopened on 3 Dec 2026 for the owner to finish in Stripe's test flow. |
 | Flexible waitlist days | Working. Customers pick one day or "any day in a range" (up to 14 days); matching and the "why not offered" list use the range. Covered by `scripts/test-server.mjs`. |
 | Monthly owner report | Working. Dashboard card for the current month: completed (recovered) revenue kept separate from paid-not-yet-done bookings and open cancellations, compared with the S$20 plan, with a "Copy report" button. |
 | Add to calendar | Working. After booking, the customer can download an `.ics` calendar file (Singapore time). This is not calendar sync: the business calendar is not read or changed. |
@@ -109,9 +117,9 @@ Open `/` in one tab. Press Restart in the demo before going on stage. Keep a rec
 
 Live on-stage version with a judge's phone: see [docs/ON-STAGE.md](docs/ON-STAGE.md).
 
-## Video (to record, about 2 minutes)
+## Video (about 2 minutes)
 
-Record the same script on the deployed site at 1440×900, with captions. Show the "Sample business" and "Stripe test" labels on screen. Upload to YouTube as unlisted and check it plays in a signed-out window. The existing `GhostSlot-demo.mp4` predates onboarding and the guided demo; label it "earlier walkthrough" if it is used at all.
+Remotion source in `video/` (outside this repo); rendered 3 December 2026 with a new "New this week" scene (automatic price drop, email offers, Instant Payouts, calendar feed, cancel requests, referrals). The homepage plays a compressed copy (`public/GhostSlot-demo.mp4`). Upload the full-quality render to YouTube as unlisted and check it plays in a signed-out window.
 
 ## Questions to prepare for
 

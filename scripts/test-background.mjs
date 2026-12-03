@@ -15,9 +15,10 @@ const {handle,runBackgroundRefill}=await import(server),{dispatchNotifications}=
 const sqlite=new DatabaseSync(':memory:');for(const file of (await readdir(new URL('drizzle/',root))).filter(x=>x.endsWith('.sql')).sort())sqlite.exec(await readFile(new URL('drizzle/'+file,root),'utf8'));
 function statement(sql,args=[]){const stmt=sqlite.prepare(sql);return {bind:(...a)=>statement(sql,a),first:async()=>stmt.get(...args)||null,all:async()=>({results:stmt.all(...args)}),run:async()=>({meta:{changes:Number(stmt.run(...args).changes)}})};}
 const env={DB:{prepare:statement,batch:async a=>Promise.all(a.map(s=>s.run()))},APP_URL:'https://ghostslot.example',REFILL_SCHEDULER_ENABLED:'1',WHATSAPP_PROVIDER:'twilio',WHATSAPP_TWILIO_ACCOUNT_SID:'AC'+'1'.repeat(32),WHATSAPP_TWILIO_AUTH_TOKEN:'fixture-not-secret',WHATSAPP_TWILIO_FROM:'whatsapp:+14155550101'};
-let cookie='',sends=[],responseMode='ok',jwks;
+let cookie='',sends=[],responseMode='ok',jwks,twilioLog=[],logReads=0;
 globalThis.fetch=async (url,init)=>{
  if(String(url)==='https://token.actions.githubusercontent.com/.well-known/jwks')return Response.json({keys:[jwks]});
+ if(/\/Messages\.json\?/.test(String(url))&&!init?.body){logReads++;assert.ok(init.headers.Authorization.startsWith('Basic '));return Response.json({messages:twilioLog});}
  assert.match(String(url),/^https:\/\/api\.twilio\.com\//);const form=new URLSearchParams(init.body);sends.push(form);
  if(responseMode==='timeout')throw Error('simulated network failure');
  return Response.json({sid:'SM'+sends.length.toString(16).padStart(32,'0'),status:'queued'},{status:201});
@@ -42,6 +43,14 @@ const invalid=await handle(new Request(env.APP_URL+'/api/whatsapp/twilio',{metho
 const pair=await incoming('+6590000001','GHOSTSLOT '+first);await incoming('+6590000002','GHOSTSLOT '+second);await incoming('+6590000003','GHOSTSLOT '+silent);
 let status=(await api('waitlist-status?token='+first,undefined,'')).data;assert.equal(status.whatsapp.connected,true);assert.equal(status.whatsapp.phoneMasked,'•••• 0001');assert.ok(!JSON.stringify(status).includes('+6590000001'));
 assert.equal((await api('waitlist-status?token='+silent,undefined,'')).data.whatsapp.connected,false);
+// Pairing without a webhook: the message is found in Twilio's own log (trial sandboxes have no webhook setting).
+const logged=await join('Logged');assert.equal((await api('waitlist-status?token='+logged,undefined,'')).data.whatsapp.connected,false);
+twilioLog=[{sid:'SM'+'9'.padStart(32,'0'),from:'whatsapp:+6590000009',body:'GHOSTSLOT '+logged,direction:'inbound',date_sent:new Date().toUTCString()},{sid:'SM'+'8'.padStart(32,'0'),from:'whatsapp:+6590000008',body:'GHOSTSLOT '+logged,direction:'outbound-api',date_sent:new Date().toUTCString()}];
+assert.equal((await api('waitlist-status?token='+logged,undefined,'')).data.whatsapp.connected,false,'log lookups are throttled');
+sqlite.prepare("UPDATE worker_state SET at=0 WHERE key LIKE 'twlog:%'").run();
+status=(await api('waitlist-status?token='+logged,undefined,'')).data;assert.equal(status.whatsapp.connected,true);assert.equal(status.whatsapp.phoneMasked,'•••• 0009');
+const readsBefore=logReads;await api('waitlist-status?token='+logged,undefined,'');assert.equal(logReads,readsBefore,'no lookups once connected');
+await api('waitlist-status?token='+logged,{action:'leave'},'');twilioLog=[];
 data=(await api('business-cancellation',{serviceId:service,date,time:'18:00'},merchant)).data;const slot=data.newSlot;
 data=(await api('auto-start',{slotId:slot,windowSeconds:300},merchant)).data;assert.equal(sends.length,1);assert.equal(sends[0].get('To'),'whatsapp:+6590000001');assert.ok(sends[0].get('Body').includes('/offer?token='));
 await Promise.all([dispatchNotifications(env),dispatchNotifications(env)]);assert.equal(sends.length,1,'repeat reads must not resend');

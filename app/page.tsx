@@ -6,13 +6,14 @@ import './home.css';
 
 const status:[string,'yes'|'part'|'no',string][]=[
  ['Matching and one-at-a-time offers','yes','Exact service, date, time window and budget. Decline or timeout moves to the next customer.'],
- ['Stripe Checkout and signed webhooks','yes','Real Stripe sandbox. The slot is held during checkout, and a second payment for the same slot is refused.'],
+ ['Stripe Checkout and signed webhooks','yes','Card or PayNow in Stripe Checkout. The slot is held during checkout, and a second payment for the same slot is refused.'],
+ ['Payouts to the salon','yes','Stripe Connect Express. Customer payments go to the salon’s own account; refunds reverse the transfer; Instant Payouts on request.'],
  ['Your own business, services and waitlist link','yes','Create a workspace, add services, share the signup link, enter cancellations.'],
- ['Customer offer inbox','yes','Each customer has a private page with their offers. No phone number needed.'],
- ['Email offer alerts','part','Built and tested offline (opt-in, unsubscribe link, retries, daily cap). Needs a Resend key and verified sender before any email is sent.'],
- ['WhatsApp alerts','part','Built and tested offline. No sender is connected yet, so no live delivery has been shown.'],
- ['Offers moving on with nobody watching','part','A scheduled job checks every few minutes, but runs can arrive late. Open pages also move offers on.'],
- ['Live payments, payouts, subscription billing','no','Not switched on. Everything here is test money.'],
+ ['WhatsApp offer alerts','part','Connected to Twilio and customers pair their number live. Twilio’s trial sandbox only sends its own pre-approved templates, so offer messages need an approved template before they are delivered.'],
+ ['Email offer alerts','yes','Live through Resend, with opt-in, an unsubscribe link, retries and a daily cap.'],
+ ['Automatic price drop','yes','The price steps down as the appointment nears, never below the owner’s floor, and re-matches customers whose budget now fits.'],
+ ['Offers moving on with nobody watching','yes','A Cloudflare cron Worker moves offers on every minute, even with every page closed.'],
+ ['Live-mode money','no','Not switched on. Payments, payouts and the S$20 subscription all run in Stripe test mode.'],
 ];
 
 export default function Home(){
@@ -91,7 +92,7 @@ export default function Home(){
    </div></section>
 
    <section className="hm-status"><div className="hm-wrap">
-    <div className="hm-head"><h2>What works today, and what does not yet.</h2><p>Built for Hack the Halls. We would rather show you the edges than hide them.</p></div>
+    <div className="hm-head"><h2>What works today.</h2><p>Built for Hack the Halls. We would rather show you the edges than hide them.</p></div>
     <div className="hm-table">{status.map(([what,level,detail])=><div key={what} className={'hm-row '+level}><span className="hm-dot">{level==='yes'?<Check size={15}/>:<Minus size={15}/>}</span><b>{what}</b><em>{level==='yes'?'Working':level==='part'?'Partly':'Not yet'}</em><p>{detail}</p></div>)}</div>
    </div></section>
   </main>

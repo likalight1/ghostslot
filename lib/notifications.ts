@@ -12,11 +12,34 @@ export async function whatsappPreference(env:Env,request:string,enable:boolean){
  if(!enable)await db(env).prepare("UPDATE notification_outbox SET status='cancelled',error_code='OPTED_OUT',updated=? WHERE request=? AND status='pending'").bind(Date.now(),request).run();
 }
 export async function whatsappStatus(env:Env,request:string,token:string){
+ await pairFromTwilioLog(env,request,token).catch(()=>{});
  const config=whatsappConfig(env),sub=await db(env).prepare('SELECT * FROM whatsapp_subscriptions WHERE request=?').bind(request).first<Subscription>();
  const consented=Boolean(sub?.consented_at),connected=Boolean(consented&&sub?.phone&&sub.connected_at);
  const sandboxCode=(env.WHATSAPP_TWILIO_SANDBOX_JOIN_CODE||'').replace(/^join\s+/i,'').trim();
  const sandboxJoinUrl=config.ready&&config.provider==='twilio'&&config.sender&&/^[a-z0-9-]{3,80}$/i.test(sandboxCode)?'https://wa.me/'+config.sender.replace(/\D/g,'')+'?text='+encodeURIComponent('join '+sandboxCode):null;
  return {available:config.ready,sandboxJoinUrl,consented,connected,phoneMasked:connected?'•••• '+sub!.phone!.slice(-4):null,connectUrl:config.ready&&config.sender&&consented&&!connected?'https://wa.me/'+config.sender.replace(/\D/g,'')+'?text='+encodeURIComponent('GHOSTSLOT '+token):null,status:!config.ready?'sender_not_configured':!consented?'not_enabled':connected?'connected':'awaiting_message'};
+}
+// Twilio's newer trial sandbox has no inbound webhook setting, so the pairing message never reaches us.
+// While a customer waits to pair, look for their "GHOSTSLOT <token>" message in Twilio's own message log
+// (authenticated with the account's credentials, so the sender number is as trustworthy as a signed webhook).
+async function pairFromTwilioLog(env:Env,request:string,token:string){
+ const config=whatsappConfig(env);if(!config.ready||config.provider!=='twilio'||!config.sender)return;
+ if(!/^[a-f0-9-]{36}$/i.test(token))return;
+ const sub=await db(env).prepare('SELECT * FROM whatsapp_subscriptions WHERE request=?').bind(request).first<Subscription>();
+ if(!sub?.consented_at||(sub.phone&&sub.connected_at))return;
+ const key='twlog:'+request,now=Date.now();
+ const won=await db(env).prepare("INSERT INTO worker_state (key,value,at) VALUES (?,'',?) ON CONFLICT(key) DO UPDATE SET at=excluded.at WHERE worker_state.at<?").bind(key,now,now-8000).run();
+ if(!won.meta.changes)return;
+ const account=env.WHATSAPP_TWILIO_ACCOUNT_SID!,url=`https://api.twilio.com/2010-04-01/Accounts/${account}/Messages.json?To=${encodeURIComponent('whatsapp:'+config.sender)}&PageSize=50`;
+ const res=await fetch(url,{headers:{Authorization:'Basic '+btoa(account+':'+env.WHATSAPP_TWILIO_AUTH_TOKEN)}});if(!res.ok)return;
+ const data=await res.json() as {messages?:{sid:string;from:string;body:string;direction:string;date_sent?:string|null;date_created?:string}[]};
+ const want='ghostslot '+token.toLowerCase();
+ const hit=(data.messages||[]).find(m=>m.direction==='inbound'&&(m.body||'').trim().toLowerCase()===want&&Date.parse(m.date_sent||m.date_created||'')>now-86400000);
+ if(!hit)return;
+ const phone=(hit.from||'').replace(/^whatsapp:/,'');if(!/^\+[1-9]\d{7,14}$/.test(phone))return;
+ const stamp=Math.min(now,Date.parse(hit.date_sent||hit.date_created||'')||now);
+ await db(env).prepare('INSERT OR IGNORE INTO inbound_messages (id,received) VALUES (?,?)').bind('twilio:'+hit.sid,now).run();
+ await db(env).prepare('UPDATE whatsapp_subscriptions SET phone=?,connected_at=?,last_inbound=? WHERE request=? AND consented_at IS NOT NULL AND (phone IS NULL OR phone=?) AND request IN (SELECT id FROM requests WHERE customer_token=? AND active=1 AND consent_at IS NOT NULL)').bind(phone,now,stamp,request,phone,token.toLowerCase()).run();
 }
 export async function notificationView(env:Env,offer:string):Promise<NotificationState|null>{const row=await db(env).prepare('SELECT status,error_code FROM notification_outbox WHERE offer=?').bind(offer).first<{status:NotificationState['status'];error_code:string|null}>();return row?{status:row.status,...(row.error_code?{errorCode:row.error_code}:{})}:null;}
 export async function syncNotifications(env:Env,slot:string){

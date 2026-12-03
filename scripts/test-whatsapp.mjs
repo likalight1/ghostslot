@@ -32,7 +32,7 @@ try{
 
  let result=await sendWhatsApp(meta,input);assert.deepEqual(result,{status:'accepted',providerId:'wamid.fixture_accepted'});
  let sent=calls.at(-1);assert.equal(sent.url,'https://graph.facebook.com/v27.0/123456789012/messages');assert.equal(sent.options.headers.Authorization,'Bearer '+meta.WHATSAPP_META_ACCESS_TOKEN);
- let payload=JSON.parse(sent.options.body);assert.equal(payload.type,'text');assert.equal(payload.to,'6591234567');assert.equal(payload.text.body,input.body);assert.equal(payload.template,undefined);assert.equal(sent.options.redirect,'error');
+ let payload=JSON.parse(sent.options.body);assert.equal(payload.type,'text');assert.equal(payload.to,'6591234567');assert.equal(payload.text.body,input.body);assert.equal(payload.template,undefined);assert.equal(sent.options.redirect,'manual','Workers only accept follow or manual');
  const metaTemplate={...meta,WHATSAPP_META_TEMPLATE_NAME:'approved_fixture_only',WHATSAPP_META_TEMPLATE_LANGUAGE:'en_US',WHATSAPP_TEMPLATE_FIELDS:templateFields};
  assert.equal(whatsappConfig(metaTemplate).templateReady,true);
  assert.equal(whatsappConfig({...metaTemplate,WHATSAPP_TEMPLATE_FIELDS:'business,service'}).templateReady,false,'offer link must be in configured template fields');
